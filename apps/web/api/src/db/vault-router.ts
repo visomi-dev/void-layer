@@ -1,0 +1,275 @@
+import type { BackupObjects } from '@visomi-stack/backend-db';
+import type { RealtimePublisher } from '@visomi-stack/backend-shared';
+import { routes } from '@visomi-stack/web-backend-shared';
+import type { Router, Request } from 'express';
+
+import type { Access } from '../access/service';
+import type { AuthRuntime } from '../auth/runtime';
+import { requireRecoveryAuthentication } from '../auth/shared/security';
+import { requireFull } from '../auth/shared/identity';
+
+import { KeyDevices } from './devices';
+import { readRecoveryCopies } from './recovery-copies';
+import { replaceRecovery } from './recovery-replacement';
+import { OpaqueSync } from './opaque';
+import { vaultContracts as contracts } from './vault-contracts';
+
+const actor = (req: Request) => ({ sessionId: req.sessionID, principal: requireFull(req.user) });
+
+const target = ({ tenantId, scopeId }: { tenantId: string; scopeId: string }) => ({ tenantId, scopeId });
+
+export function registerVaultRoutes(
+  router: Router,
+  access: Access,
+  auth: Pick<AuthRuntime, 'config' | 'flows'>,
+  objects?: BackupObjects,
+  realtime?: RealtimePublisher,
+) {
+  const origin = auth.config.destinations?.vault ?? auth.config.origin;
+  const devices = new KeyDevices(access, auth.config);
+  const sync = new OpaqueSync(access, objects, realtime?.notifyVault);
+  // Zero requests reconciliation of signed membership without advertising a note cursor.
+  const notifyMembership = ({ scopeId, domain }: { scopeId: string; domain: string }) =>
+    void realtime?.notifyVault?.(scopeId, domain, 0).catch(() => undefined);
+  const notifyPairing = (ownerId: string) => void realtime?.notifyVaultPairing?.(ownerId).catch(() => undefined);
+
+  routes.register(router, [
+    {
+      contract: contracts.recoveryAuthentication,
+      handler: (req, res) => {
+        requireRecoveryAuthentication(actor(req).principal, auth.config);
+
+        return res.json({ confirmed: true });
+      },
+    },
+    {
+      contract: contracts.recoveryCopies,
+      handler: async (req, res, { params }) => {
+        res.set('Cache-Control', 'private, no-store').vary('Cookie');
+        const session = actor(req);
+
+        requireRecoveryAuthentication(session.principal, auth.config);
+
+        await auth.flows.limit('vault-recovery-copies', session.principal.id, 5);
+
+        const result = await access.withScope(session, target(params), 'read', (scope) =>
+          readRecoveryCopies(scope, params.domain),
+        );
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.pairings,
+      handler: async (req, res) => {
+        const result = await access.listExampleVaultPairings(actor(req));
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.publishPairing,
+      handler: async (req, res, value) => {
+        const result = await devices.publishPairing(actor(req), value.params, value.body);
+
+        notifyPairing(result.ownerId);
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.readPairing,
+      handler: async (req, res, value) => {
+        const proof = await devices.readPairing(actor(req), target(value.params), value.params.id);
+
+        return res.json(proof);
+      },
+    },
+    {
+      contract: contracts.cancelPairing,
+      handler: async (req, res, value) => {
+        const session = actor(req);
+        const result = await devices.cancelPairing(session, target(value.params), value.params.id);
+
+        notifyPairing(session.principal.id);
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.readPairingCode,
+      handler: async (req, res, value) => {
+        const exchange = await devices.readPairingCode(actor(req), target(value.params), value.params.id);
+
+        return res.json(exchange);
+      },
+    },
+    {
+      contract: contracts.writePairingCode,
+      handler: async (req, res, value) => {
+        const session = actor(req);
+        const result = await devices.writePairingCode(session, target(value.params), value.params.id, value.body);
+
+        notifyPairing(session.principal.id);
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.request,
+      handler: async (req, res, value) => {
+        const result = await devices.request(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.body,
+        );
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.bootstrap,
+      handler: async (req, res, value) => {
+        const result = await devices.bootstrap(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.body,
+          origin,
+        );
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.approve,
+      handler: async (req, res, value) => {
+        const { approval, ownerId } = await devices.approve(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.body,
+          origin,
+        );
+
+        notifyPairing(ownerId);
+        notifyMembership(value.params);
+
+        return res.json(approval);
+      },
+    },
+    {
+      contract: contracts.roster,
+      handler: async (req, res, value) => {
+        const result = await devices.roster(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+        );
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.delivery,
+      handler: async (req, res, value) => {
+        const result = await devices.deliveryFor(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.params.id,
+        );
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.revoke,
+      handler: async (req, res, value) => {
+        const { response } = await devices.changeMembership(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.body,
+          'revoke',
+        );
+
+        notifyMembership(value.params);
+
+        return res.json(response);
+      },
+    },
+    {
+      contract: contracts.rotate,
+      handler: async (req, res, value) => {
+        const { response, objectBackup } = await devices.changeMembership(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.body,
+          'rotate',
+        );
+
+        notifyMembership(value.params);
+
+        if (objectBackup) {
+          notifyPairing(value.body.payload.ownerId);
+        }
+
+        return res.json(response);
+      },
+    },
+    {
+      contract: contracts.replaceRecovery,
+      handler: async (req, res, { params, body }) => {
+        const response = await replaceRecovery(access, actor(req), params, body, auth.config);
+
+        notifyMembership(params);
+        notifyPairing(body.rotate.payload.ownerId);
+
+        return res.json(response);
+      },
+    },
+    {
+      contract: contracts.pull,
+      handler: async (req, res, value) => {
+        const result = await sync.read(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.body,
+          req.session.csrf,
+        );
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.checkpoint,
+      handler: async (req, res, value) => {
+        const result = await sync.checkpoints.publish(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.body,
+        );
+
+        return res.json(result);
+      },
+    },
+    {
+      contract: contracts.push,
+      handler: async (req, res, value) => {
+        const result = await sync.write(
+          actor(req),
+          { tenantId: value.params.tenantId, scopeId: value.params.scopeId },
+          value.params.domain,
+          value.body,
+        );
+
+        return res.json(result);
+      },
+    },
+  ]);
+}

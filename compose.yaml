@@ -1,0 +1,162 @@
+# Local development only. Supply a unique SESSION_SECRET through the environment.
+name: ${COMPOSE_PROJECT_NAME:?Use pnpm dev:compose to select a checkout project}
+
+x-smtp: &smtp
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_FROM: ${SMTP_FROM:-}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_ALLOW_INSECURE_LOCAL: ${SMTP_ALLOW_INSECURE_LOCAL:-false}
+
+services:
+  postgres:
+    image: docker.io/library/postgres:16-alpine
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-visomi}
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-local-development-only}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT?Set the PostgreSQL host port}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: ${HEALTHCHECK_INTERVAL:-5s}
+      timeout: 5s
+      retries: ${HEALTHCHECK_RETRIES:-10}
+      start_period: ${HEALTHCHECK_START_PERIOD:-5s}
+
+  redis:
+    image: docker.io/library/redis:7-alpine
+    ports:
+      - '127.0.0.1:${REDIS_PORT?Set the Redis host port}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: ${HEALTHCHECK_INTERVAL:-5s}
+      timeout: 5s
+      retries: ${HEALTHCHECK_RETRIES:-10}
+      start_period: ${HEALTHCHECK_START_PERIOD:-5s}
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    command: ['server', '/data', '--address', ':9000', '--console-address', ':9001']
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-visomi_local}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-visomi_local_minio_password}
+    ports:
+      - '127.0.0.1:${MINIO_PORT?Set the MinIO host port}:9000'
+      - '127.0.0.1:${MINIO_CONSOLE_PORT?Set the MinIO console host port}:9001'
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null']
+      interval: ${HEALTHCHECK_INTERVAL:-5s}
+      timeout: 5s
+      retries: ${HEALTHCHECK_RETRIES:-10}
+      start_period: ${HEALTHCHECK_START_PERIOD:-5s}
+
+  minio-init:
+    # Reuse the bundled mc client; the standalone Docker Hub image is unavailable.
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    restart: 'no'
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ['/bin/sh', '-ec']
+    command:
+      - |
+        mc alias set local "$$MINIO_ENDPOINT" "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$OPAQUE_SYNC_S3_BUCKET"
+    environment:
+      - MINIO_ENDPOINT=http://minio:9000
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-visomi_local}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-visomi_local_minio_password}
+      - OPAQUE_SYNC_S3_BUCKET=${OPAQUE_SYNC_S3_BUCKET:-visomi-opaque-sync}
+
+  database-init:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: database-init
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Set APP_DATABASE_URL when credentials need URL encoding; use postgres:5432.
+      - DATABASE_URL=${APP_DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/${POSTGRES_DB:-visomi}}
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+      args:
+        APP_NAME: ${APP_NAME:-web-gateway}
+    # Browser origins use checkout-specific loopback hosts; services use container DNS.
+    environment:
+      <<: *smtp
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: '8080'
+      AUTH_ORIGIN: ${AUTH_ORIGIN:?Set AUTH_ORIGIN to the published auth origin}
+      SITE_ORIGIN: ${SITE_ORIGIN:-}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      VAULT_ORIGIN: ${VAULT_ORIGIN:-}
+      AUTH_RP_ID: ${AUTH_RP_ID:-}
+      VAULT_RP_ID: ${VAULT_RP_ID:-}
+      SESSION_SECRET: ${SESSION_SECRET:?Set a high-entropy SESSION_SECRET of at least 32 bytes}
+      QUEUE_REDIS_URL: ${QUEUE_REDIS_URL:-}
+      GOOGLE_AUTH_CLIENT_ID: ${GOOGLE_AUTH_CLIENT_ID:-}
+      AUTH_TOTP_ENCRYPTION_KEY: ${AUTH_TOTP_ENCRYPTION_KEY:-}
+      # Set APP_DATABASE_URL for URL-encoded credentials; use postgres:5432 as the host.
+      DATABASE_URL: ${APP_DATABASE_URL:-postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/${POSTGRES_DB:-visomi}}
+    ports:
+      - '127.0.0.1:${APP_PORT:?Set the app host port}:8080'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >
+          const gateway = process.env.APP_NAME === 'web-gateway';
+          const legacy = process.env.NODE_ENV === 'test' && !process.env.SITE_ORIGIN;
+          const host = gateway && !legacy ? { host: 'healthcheck.railway.app' } : {};
+          const path = !gateway ? '/' : legacy ? '/api/' : '/healthz';
+          require('node:http').get({ host: '127.0.0.1', port: 8080, path, headers: host },
+          (response) => { response.resume(); process.exit(response.statusCode === 200 ? 0 : 1); })
+          .on('error', () => process.exit(1));
+    depends_on:
+      database-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  worker:
+    profiles: ['mail-worker']
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+      args:
+        # Dockerfile maps this runtime selector to the jobs-worker Nx project.
+        APP_NAME: worker
+    environment:
+      <<: *smtp
+      QUEUE_REDIS_URL: ${QUEUE_REDIS_URL:-redis://redis:6379}
+      MAIL_WORKER_CONCURRENCY: ${MAIL_WORKER_CONCURRENCY:-2}
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    stop_grace_period: 18s
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:

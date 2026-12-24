@@ -1,0 +1,312 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
+
+import { type CiSelection, e2eNxArgs, specFilters } from './execution';
+import { gitSnapshot } from './git-snapshot';
+import { buildImportGraph, type ImportGraph, type Snapshot } from './import-graph';
+import {
+  authStressJobs,
+  coverageErrors,
+  type Inventory,
+  planSelection,
+  type Selection,
+  selectionJobs,
+  type Spec,
+  type Suite,
+} from './impact';
+import { ciWorkflow, suites } from './map';
+
+const cwd = resolve(import.meta.dirname, '../..');
+const base = process.env['NX_BASE'] ?? 'origin/main';
+const head = process.env['NX_HEAD'] ?? 'HEAD';
+const maxBuffer = 10 * 1024 * 1024;
+const authSuite = suites.find(({ auth }) => auth)!;
+
+type ReportSuite = {
+  suites?: ReportSuite[];
+  specs?: {
+    file: string;
+    line: number;
+    tags: string[];
+    tests: { projectName: string }[];
+  }[];
+};
+
+type PlaywrightReport = {
+  config: { rootDir: string; projects: { name: string }[] };
+  suites: ReportSuite[];
+};
+
+function git(...args: string[]): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    timeout: 10000,
+    maxBuffer,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function revisions(): { ancestor: string; headCommit: string } {
+  const baseCommit = git('rev-parse', '--verify', '--end-of-options', `${base}^{commit}`).trim();
+  const headCommit = git('rev-parse', '--verify', '--end-of-options', `${head}^{commit}`).trim();
+  let ancestor = baseCommit;
+
+  // Match Nx's merge-base, fork-point and direct diff fallback order.
+  try {
+    ancestor = git('merge-base', baseCommit, headCommit).trim();
+  } catch {
+    try {
+      ancestor = git('merge-base', '--fork-point', base, headCommit).trim();
+    } catch {
+      // Repositories without a shared ancestor can still compare the two trees.
+    }
+  }
+
+  return { ancestor, headCommit };
+}
+
+function workspaceFiles(): string[] {
+  return git('ls-files', '-z', '--cached', '--others', '--exclude-standard')
+    .split('\0')
+    .filter((file) => file && existsSync(join(cwd, file)));
+}
+
+async function plannedSelection(full: boolean, explicitFiles: string[] = []) {
+  if (full) {
+    return { plan: planSelection([], true), workflowChanged: false };
+  }
+
+  const { ancestor, headCommit } = revisions();
+  const files = explicitFiles.length
+    ? explicitFiles
+    : git('diff', '--name-only', '--no-renames', '--relative', '-z', ancestor, headCommit, '.')
+        .split('\0')
+        .filter(Boolean);
+  const before = gitSnapshot(cwd, ancestor);
+  let after: Snapshot;
+
+  if (explicitFiles.length) {
+    const worktree = workspaceFiles();
+    const tracked = new Set(worktree);
+
+    after = {
+      files: worktree,
+      read: (file) => (tracked.has(file) ? readFileSync(join(cwd, file), 'utf8') : undefined),
+    };
+  } else {
+    after = gitSnapshot(cwd, headCommit);
+  }
+
+  const { parseTemplate } = await import('astro-eslint-parser');
+  let graphs: ImportGraph[] | undefined;
+
+  const plan = planSelection(files, false, {
+    before,
+    after,
+    graphs: () =>
+      (graphs ??= [buildImportGraph(cwd, before, parseTemplate), buildImportGraph(cwd, after, parseTemplate)]),
+  });
+
+  return { plan, workflowChanged: files.includes(ciWorkflow) };
+}
+
+function explain(plan: ReturnType<typeof planSelection>): void {
+  const reasons = plan.full ? plan.reasons.filter((reason) => reason.startsWith('runAll:')) : plan.reasons;
+
+  for (const reason of reasons) {
+    // Quote values so a path or XLIFF id cannot inject a CI workflow command.
+    console.error(`E2E impact: ${JSON.stringify(reason)}`);
+  }
+}
+
+function discoveredSpecs(tree: ReportSuite[], root: string): Spec[] {
+  return tree.flatMap((suite) => [
+    ...(suite.specs ?? []).map(({ file, line, tags, tests }) => ({
+      file: relative(cwd, resolve(root, file)).split(sep).join('/'),
+      line,
+      tags: tags.map((tag) => `@${tag}`),
+      browsers: tests.map(({ projectName }) => projectName),
+    })),
+    ...discoveredSpecs(suite.suites ?? [], root),
+  ]);
+}
+
+function listTests(suite: Suite, filters: string[] = []): PlaywrightReport {
+  return JSON.parse(
+    execFileSync(
+      'pnpm',
+      ['exec', 'playwright', 'test', '--config', suite.root, '--list', '--reporter=json', ...filters],
+      {
+        cwd,
+        env: {
+          ...process.env,
+          E2E_AUTH: String(suite.auth),
+          E2E_TELEMETRY_DIR: join(cwd, 'tmp/e2e-impact-list'),
+        },
+        encoding: 'utf8',
+        timeout: 45000,
+        maxBuffer,
+      },
+    ),
+  );
+}
+
+function inventory(suite: Suite): Inventory {
+  const report = listTests(suite);
+
+  return {
+    suite,
+    specs: discoveredSpecs(report.suites, report.config.rootDir),
+    browsers: report.config.projects.map(({ name }) => name).sort(),
+  };
+}
+
+function nxProjects(full: boolean): string[] {
+  const affected = full ? [] : ['--affected', `--base=${base}`, `--head=${head}`];
+  const projects: string[] = JSON.parse(
+    execFileSync('pnpm', ['nx', 'show', 'projects', '-t', 'e2e', '--json', ...affected], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 120000,
+      maxBuffer,
+    }),
+  );
+
+  for (const project of projects) {
+    if (suites.every((suite) => !(suite.project === project))) {
+      throw new Error(`Missing E2E suite for ${project}`);
+    }
+  }
+
+  return projects;
+}
+
+async function gatedSelection(full: boolean, project?: string) {
+  const { plan, workflowChanged } = await plannedSelection(full);
+  // Exercise the workflow's full E2E wiring when it changes without invalidating Nx tasks.
+  const projects = nxProjects(full || workflowChanged);
+  const eligible = suites.filter(
+    (suite) => projects.includes(suite.project) && (!project || suite.project === project),
+  );
+
+  explain(plan);
+
+  const inventories = eligible.map(inventory);
+  const jobs = selectionJobs(plan, inventories).filter(({ specs }) => specs !== 'none');
+
+  return { jobs, inventories };
+}
+
+function authCiShards(jobs: Selection[]): CiSelection[] {
+  return jobs.flatMap((job) =>
+    ['1/2', '2/2'].flatMap((shard) => {
+      const report = listTests(authSuite, [`--project=${job.browser}`, `--shard=${shard}`, ...specFilters(job.specs)]);
+
+      return report.suites.length ? [{ ...job, shard }] : [];
+    }),
+  );
+}
+
+function prAuthChanges(prBase: string | undefined, prHead: string | undefined): string[] {
+  if (!prBase || !prHead) {
+    throw new Error('Expected the pull request base and head revisions.');
+  }
+
+  // GitHub's PR diff starts at the merge base of the PR's own base and head.
+  return git(
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '--diff-filter=AMT',
+    '-z',
+    '--end-of-options',
+    `${prBase}...${prHead}`,
+    '--',
+    `${authSuite.root}/${authSuite.testDir}`,
+  )
+    .split('\0')
+    .filter(Boolean);
+}
+
+function run(selection: CiSelection): void {
+  if (selection.specs === 'none') {
+    return;
+  }
+
+  execFileSync('pnpm', e2eNxArgs(selection), { cwd, stdio: 'inherit', timeout: 30 * 60 * 1000 });
+}
+
+async function main(): Promise<void> {
+  const [command, ...args] = process.argv.slice(2);
+
+  switch (command) {
+    case 'guard': {
+      const errors = coverageErrors(workspaceFiles(), suites.map(inventory));
+
+      if (errors.length) {
+        console.error(errors.join('\n'));
+        process.exitCode = 1;
+      } else {
+        console.log('E2E tags and source mappings cover the current workspace.');
+      }
+
+      break;
+    }
+    case 'select': {
+      const { plan } = await plannedSelection(false, args);
+
+      explain(plan);
+      console.log(JSON.stringify(selectionJobs(plan, suites.map(inventory)), null, 2));
+      break;
+    }
+    case 'ci': {
+      const [mode, prBase, prHead] = args;
+      const { jobs, inventories } = await gatedSelection(mode === 'full');
+      const stress = authStressJobs(
+        mode,
+        () => prAuthChanges(prBase, prHead),
+        () => inventories.find(({ suite }) => suite.auth) ?? inventory(authSuite),
+      );
+
+      console.log(
+        JSON.stringify({
+          e2e: jobs.filter(({ browser }) => !browser),
+          auth: [
+            ...authCiShards(jobs.filter(({ browser }) => browser)),
+            ...stress.map((job) => ({ ...job, repeatEach: 3 })),
+          ],
+        }),
+      );
+      break;
+    }
+    case 'execute':
+      run(JSON.parse(args[0] ?? ''));
+      break;
+    case 'run': {
+      const [project] = args;
+
+      if (suites.every((suite) => !(suite.project === project))) {
+        throw new Error(`Unknown E2E project: ${project ?? ''}`);
+      }
+
+      const { jobs } = await gatedSelection(false, project);
+
+      if (!jobs.length) {
+        console.log(`No affected E2E specs for ${project}.`);
+      }
+
+      for (const job of jobs) {
+        run(job);
+      }
+      break;
+    }
+    default:
+      throw new Error(
+        'Expected guard, select [files...], ci [affected|full|pull_request <base> <head>], execute <selection>, or run <project>.',
+      );
+  }
+}
+
+void main();

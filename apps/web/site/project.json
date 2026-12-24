@@ -1,0 +1,109 @@
+{
+  "name": "web-site",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/web/site/src",
+  "tags": ["scope:web-frontend", "type:app"],
+  "targets": {
+    "blog-sync": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node --import tsx apps/web/site/tools/blog-sync.mts",
+        "env": { "TSX_TSCONFIG_PATH": "tsconfig.base.json" }
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "production",
+        "{workspaceRoot}/styles.base.css",
+        "{workspaceRoot}/package.json",
+        "{workspaceRoot}/pnpm-lock.yaml",
+        "{workspaceRoot}/patches/**/*",
+        "^production"
+      ],
+      "outputs": ["{workspaceRoot}/dist/apps/web/site"],
+      "options": {
+        "command": "pnpm exec astro build --root apps/web/site",
+        "env": {
+          "ASTRO_TELEMETRY_DISABLED": "1"
+        }
+      }
+    },
+    "serve": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "node ../../../tools/development/serve.mjs site pnpm exec astro dev --ignore-lock",
+        "cwd": "apps/web/site",
+        "env": {
+          "ASTRO_TELEMETRY_DISABLED": "1"
+        }
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": [
+        "production",
+        "{workspaceRoot}/styles.base.css",
+        "{workspaceRoot}/package.json",
+        "{workspaceRoot}/pnpm-lock.yaml",
+        "{workspaceRoot}/patches/**/*",
+        "^production"
+      ],
+      "options": {
+        "command": "pnpm exec astro check --root apps/web/site",
+        "env": {
+          "ASTRO_TELEMETRY_DISABLED": "1"
+        }
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "eslint apps/web/site"
+      },
+      "inputs": [
+        "default",
+        "^default",
+        "sharedEslint",
+        {
+          "externalDependencies": ["eslint"]
+        }
+      ]
+    },
+    "e2e": {
+      "dependsOn": [
+        {
+          "projects": ["web-gateway"],
+          "target": "build"
+        }
+      ],
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "externalDependencies": ["@playwright/test"]
+        },
+        {
+          "env": "CI"
+        },
+        {
+          "env": "DEV_PORT_BASE"
+        },
+        "{workspaceRoot}/tools/development/ports.mjs",
+        "{workspaceRoot}/content/blog/**/*",
+        {
+          "dependentTasksOutputFiles": "**/*",
+          "transitive": true
+        }
+      ]
+    }
+  },
+  "implicitDependencies": ["web-frontend-ui"],
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "sharedGlobals", "{workspaceRoot}/assets/brand/*.svg"]
+  }
+}

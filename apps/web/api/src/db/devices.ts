@@ -1,0 +1,512 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+
+import { vaultSchema } from '@visomi-stack/backend-db';
+import {
+  deviceProofSchema,
+  deviceProofMessage,
+  keyDomainId,
+  membershipRecordSchema,
+  recoveryApprovalSchema,
+  type MembershipPayload,
+  protocolIdSchema,
+  type PairingCodeMessage,
+  type DeviceProof,
+} from '@visomi-stack/shared-db';
+import { AuthHttpError, HttpError } from '@visomi-stack/web-backend-shared';
+import { and, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
+
+import { input, type Access, type ScopeAccess, type SessionActor } from '../access/service';
+import type { AuthConfig } from '../auth/shared/config';
+
+import { verifyDeviceProof } from './device-proof';
+import { keyPredicate, VaultAccess } from './vault-access';
+import { requiredHistoryGenerations } from './device-history';
+import {
+  appendMembership,
+  committedMembership,
+  membershipRows,
+  requireMembershipSignerAuthentication,
+} from './membership';
+import { bootstrapSchema, enrollmentRequestSchema } from './device-schemas';
+import { recoveryCopyIds } from './recovery-copies';
+
+const { keyScopes, keyDevices, keyChallenges } = vaultSchema;
+
+/** Cloud controls access and single-use challenges; only authorized clients can create deliveries. */
+export class KeyDevices {
+  private readonly vault: VaultAccess;
+
+  constructor(
+    private readonly access: Access,
+    private readonly auth: AuthConfig,
+  ) {
+    this.vault = new VaultAccess(access);
+  }
+
+  async publishPairing(actor: SessionActor, target: unknown, raw: unknown) {
+    const proof = input(deviceProofSchema, raw);
+
+    if (proof.ownerId !== actor.principal.id) {
+      throw new HttpError(403, 'scope_access_denied');
+    }
+
+    verifyDeviceProof(proof);
+
+    return this.withExamplePairing(actor, target, proof.requestId, async (context, condition, challenge) => {
+      if (
+        deviceProofMessage(challenge.value) !== deviceProofMessage(proof) ||
+        ('proof' in challenge.value && challenge.value.proof !== proof.proof)
+      ) {
+        throw new HttpError(400, 'device_challenge_invalid');
+      }
+
+      await context.tx.update(keyChallenges).set({ value: proof }).where(condition);
+
+      return proof;
+    });
+  }
+
+  async readPairing(actor: SessionActor, target: unknown, id: string) {
+    return this.withExamplePairing(actor, target, id, async (_context, _condition, challenge) => {
+      const proof = deviceProofSchema.safeParse(challenge.value);
+
+      if (!proof.success) {
+        throw new HttpError(404, 'device_challenge_invalid');
+      }
+
+      return proof.data;
+    });
+  }
+
+  async cancelPairing(actor: SessionActor, target: unknown, id: string) {
+    return this.withExamplePairing(actor, target, id, async ({ tx }, condition) => {
+      await tx
+        .update(keyChallenges)
+        .set({ consumedAt: sql`clock_timestamp()` })
+        .where(condition);
+
+      return { cancelled: true as const };
+    });
+  }
+
+  async readPairingCode(actor: SessionActor, target: unknown, id: string) {
+    return this.withExamplePairing(actor, target, id, async (_context, _condition, challenge) => {
+      if (!deviceProofSchema.safeParse(challenge.value).success) {
+        throw new HttpError(404, 'device_challenge_invalid');
+      }
+
+      return { r1: challenge.pairingR1, a1: challenge.pairingA1, r2: challenge.pairingR2 };
+    });
+  }
+
+  async writePairingCode(actor: SessionActor, target: unknown, id: string, message: PairingCodeMessage) {
+    return this.withExamplePairing(actor, target, id, async (context, condition, challenge) => {
+      if (!deviceProofSchema.safeParse(challenge.value).success) {
+        throw new HttpError(404, 'device_challenge_invalid');
+      }
+
+      const { slot, previous, values } = pairingStepUpdate(message);
+      const [accepted] = await context.tx
+        .update(keyChallenges)
+        .set(values)
+        .where(and(condition, isNull(slot), previous && isNotNull(previous)))
+        .returning({ id: keyChallenges.id });
+
+      if (!accepted) {
+        throw new HttpError(409, 'device_state_conflict');
+      }
+
+      return { accepted: true as const };
+    });
+  }
+
+  async request(actor: SessionActor, target: unknown, domain: string, raw: unknown) {
+    const value = input(enrollmentRequestSchema, raw);
+    const policy = this.vault.policy(domain);
+
+    return this.access.withScope(actor, target, 'read', async (context) => {
+      const initial = this.vault.key(context, policy, 1, true);
+      const registry = await this.vault.findRegistry(context, initial);
+
+      if (registry?.phase === 'rotating') {
+        throw new HttpError(409, 'rotation_required');
+      }
+
+      const pending = await context.tx
+        .select({ id: keyChallenges.id })
+        .from(keyChallenges)
+        .where(
+          and(
+            eq(keyChallenges.tenantId, initial.scope.tenantId),
+            eq(keyChallenges.ownerId, actor.principal.id),
+            isNull(keyChallenges.consumedAt),
+            gt(keyChallenges.expiresAt, new Date()),
+          ),
+        )
+        .limit(32);
+
+      if (pending.length >= 32) {
+        throw new HttpError(429, 'enrollment_quota');
+      }
+
+      const expiresAt = new Date(Date.now() + 300_000);
+      const challenge = {
+        format: 'visomi.device-enrollment' as const,
+        version: 1 as const,
+        key: { ...initial, generation: registry?.generation ?? 1 },
+        ownerId: actor.principal.id,
+        deviceId: value.deviceId,
+        requestId: randomUUID(),
+        challenge: randomBytes(32).toString('base64url'),
+        expiresAt: expiresAt.toISOString(),
+        keys: value.keys,
+      };
+
+      await context.tx.insert(keyChallenges).values({
+        tenantId: initial.scope.tenantId,
+        scopeId: context.scope.id,
+        domain,
+        id: challenge.requestId,
+        ownerId: actor.principal.id,
+        value: challenge,
+        expiresAt,
+      });
+
+      return challenge;
+    });
+  }
+
+  async bootstrap(actor: SessionActor, target: unknown, domain: string, raw: unknown, origin = '') {
+    const { primary, recovery, recoveryCopy } = input(bootstrapSchema, raw);
+    const first = primary.payload.change;
+    const second = recovery?.payload.change;
+
+    if (first.kind !== 'bootstrap' || (recoveryCopy && !recovery)) {
+      throw new HttpError(400, 'device_proof_invalid');
+    }
+
+    if (second) {
+      const isOwnRecoveryApproval =
+        second.kind === 'approve' &&
+        second.memberKind === 'recovery' &&
+        second.proof.ownerId === actor.principal.id &&
+        recovery?.payload.signer === first.proof.deviceId;
+
+      if (!isOwnRecoveryApproval) {
+        throw new HttpError(400, 'device_proof_invalid');
+      }
+
+      await this.consume(actor, target, domain, second.proof);
+
+      verifyDeviceProof(second.proof);
+    }
+
+    await this.consume(actor, target, domain, first.proof);
+
+    verifyDeviceProof(first.proof);
+
+    return this.access.withScope(actor, target, 'share', async (context) => {
+      const key = this.vault.key(context, this.vault.policy(domain), 1, true);
+      const [existing] = await context.tx.select().from(keyScopes).where(keyPredicate(key));
+
+      if (existing) {
+        throw new HttpError(409, 'key_scope_initialized');
+      }
+
+      const [initial] = await context.tx
+        .insert(keyScopes)
+        .values({ ...context.target, domain })
+        .returning();
+      const begun = await appendMembership(this.access, this.auth, context, key, {
+        record: primary,
+        registry: initial,
+      });
+      let final = begun;
+
+      if (recovery) {
+        const completed = await appendMembership(this.access, this.auth, context, key, {
+          record: recovery,
+          registry: begun,
+          backup: recoveryCopy ? { copy: recoveryCopy, origin } : undefined,
+        });
+
+        final = completed;
+      }
+
+      return { generation: final.generation, epoch: final.epoch, phase: final.phase };
+    });
+  }
+
+  async approve(actor: SessionActor, target: unknown, domain: string, raw: unknown, origin = '') {
+    const { recoveryCopy, ...record } = input(recoveryApprovalSchema, raw);
+    const backup = recoveryCopy ? { copy: recoveryCopy, origin } : undefined;
+    const { change } = record.payload;
+
+    if (change.kind !== 'approve') {
+      throw new HttpError(400, 'device_proof_invalid');
+    }
+
+    const { proof } = change;
+    const action = proof.ownerId === actor.principal.id ? 'read' : 'share';
+    const policy = this.vault.policy(domain);
+    const result = await this.access.withScope(actor, target, action, async (context) => {
+      const challengeKey = this.vault.key(context, policy, proof.key.generation, true);
+      const rows = await membershipRows(context, domain);
+
+      requireMembershipSignerAuthentication(context, committedMembership(rows), record.payload.signer, this.auth);
+
+      const accepted = await this.consumeChallenge(context, challengeKey, proof);
+
+      if (!accepted) {
+        return { error: new HttpError(400, 'device_challenge_invalid') };
+      }
+
+      try {
+        verifyDeviceProof(proof);
+
+        if (!context.actions.includes('share')) {
+          throw new HttpError(403, 'scope_access_denied');
+        }
+
+        const approval = await context.tx.transaction(async (tx) => {
+          const scoped = { ...context, tx };
+          const { key, registry } = await this.vault.registry(scoped, policy, true);
+          const final = await appendMembership(this.access, this.auth, scoped, key, {
+            record,
+            registry,
+            backup,
+          });
+
+          return { generation: final.generation, epoch: final.epoch };
+        });
+
+        return { approval, ownerId: proof.ownerId };
+      } catch (error) {
+        // The challenge remains single use on failure, except when authentication expires in flight.
+        if (error instanceof AuthHttpError) {
+          throw error;
+        }
+
+        return { error };
+      }
+    });
+
+    if ('error' in result) {
+      throw result.error;
+    }
+
+    return result;
+  }
+
+  async roster(actor: SessionActor, target: unknown, domain: string) {
+    const policy = this.vault.policy(domain);
+
+    return this.access.withScope(actor, target, 'read', async (context) => {
+      const { key, registry } = await this.vault.registry(context, policy, true);
+      const devices = await context.tx
+        .select({
+          id: keyDevices.id,
+          ownerId: keyDevices.ownerId,
+          signing: keyDevices.signing,
+          encryption: keyDevices.encryption,
+          revokedAt: keyDevices.revokedAt,
+          removalRequested: keyDevices.removalRequested,
+        })
+        .from(keyDevices)
+        .where(this.deviceScope(context, domain));
+
+      const log = await membershipRows(context, domain);
+      const genesis = log[0].record.payload;
+
+      const copies = await recoveryCopyIds(context, domain);
+      const approvedAt = new Map<string, string>();
+
+      for (const { record, approvedAt: date } of log) {
+        const change = record.payload.change;
+
+        if (change.kind === 'approve' || change.kind === 'bootstrap') {
+          approvedAt.set(change.proof.deviceId, date.toISOString());
+        }
+      }
+
+      const history = await (key.generation > 1 ? requiredHistoryGenerations(context, key) : []);
+
+      return {
+        key,
+        membership: { ownerId: genesis.ownerId, records: log.map((row) => row.record) },
+        epoch: registry.epoch,
+        phase: registry.phase,
+        history,
+        devices: devices.map((device) => ({
+          ...device,
+          approvedAt: approvedAt.get(device.id),
+          ...(copies.has(device.id) ? { recoveryCopyAvailable: true as const } : {}),
+        })),
+        ...(context.scope.objectBackup ? { objectBackup: true } : {}),
+      };
+    });
+  }
+
+  async deliveryFor(actor: SessionActor, target: unknown, domain: string, rawId: unknown) {
+    const id = input(protocolIdSchema, rawId);
+    const policy = this.vault.policy(domain);
+
+    return this.access.withScope(actor, target, 'read', async (context) => {
+      const { key, registry } = await this.vault.registry(context, policy, true);
+      const device = await this.vault.currentDevice(context, key, id);
+
+      if (!device) {
+        throw new HttpError(404, 'device_delivery_unavailable');
+      }
+
+      const rows = await membershipRows(context, domain);
+      const match = rows.reverse().find(({ record }) => {
+        const { change } = record.payload;
+
+        return (
+          (change.kind === 'approve' && change.proof.deviceId === id) ||
+          (change.kind === 'rotate' && change.deliveries.some(({ binding }) => binding.deviceId === id))
+        );
+      });
+      const delivery = match?.record;
+
+      if (!delivery) {
+        throw new HttpError(404, 'device_delivery_unavailable');
+      }
+
+      // Restored registry and delivery records can disagree even if each record is intact.
+      if (delivery.payload.key.generation !== registry.generation) {
+        throw new HttpError(409, 'rotation_required');
+      }
+
+      return delivery;
+    });
+  }
+
+  async changeMembership(
+    actor: SessionActor,
+    target: unknown,
+    domain: string,
+    raw: unknown,
+    kind: Extract<MembershipPayload['change']['kind'], 'revoke' | 'rotate'>,
+  ) {
+    const record = input(membershipRecordSchema, raw);
+
+    if (record.payload.change.kind !== kind) {
+      throw new HttpError(400, 'device_proof_invalid');
+    }
+
+    return this.access.withScope(actor, target, 'share', async (context) => {
+      const { key, registry } = await this.vault.registry(context, this.vault.policy(domain), true);
+
+      const final = await appendMembership(this.access, this.auth, context, key, { record, registry });
+      const state = { generation: final.generation, epoch: final.epoch, phase: final.phase };
+
+      const response =
+        kind === 'revoke' ? { ...state, checkpoint: record.next, removalRequested: final.removalRequested } : state;
+
+      return { response, objectBackup: context.scope.objectBackup };
+    });
+  }
+
+  private async withExamplePairing<T>(
+    actor: SessionActor,
+    target: unknown,
+    id: string,
+    use: (
+      context: ScopeAccess,
+      condition: ReturnType<typeof and>,
+      row: typeof keyChallenges.$inferSelect,
+    ) => Promise<T>,
+  ) {
+    const domain = 'private-resources';
+    const policy = this.vault.policy(domain);
+
+    return this.access.withScope(actor, target, 'share', async (context) => {
+      const { key, registry } = await this.vault.registry(context, policy, true);
+
+      if (!context.scope.objectBackup || !context.membership.owner || registry.phase !== 'ready') {
+        throw new HttpError(403, 'scope_access_denied');
+      }
+
+      const condition = and(
+        eq(keyChallenges.tenantId, key.scope.tenantId),
+        eq(keyChallenges.scopeId, context.scope.id),
+        eq(keyChallenges.domain, domain),
+        eq(keyChallenges.id, id),
+        eq(keyChallenges.ownerId, actor.principal.id),
+        isNull(keyChallenges.consumedAt),
+        gt(keyChallenges.expiresAt, sql`clock_timestamp()`),
+      );
+      const [challenge] = await context.tx.select().from(keyChallenges).where(condition);
+
+      if (!challenge || keyDomainId(actor.principal.id, challenge.value.key) !== keyDomainId(actor.principal.id, key)) {
+        throw new HttpError(404, 'device_challenge_invalid');
+      }
+
+      return use(context, condition, challenge);
+    });
+  }
+
+  private async consume(actor: SessionActor, target: unknown, domain: string, proof: DeviceProof) {
+    const policy = this.vault.policy(domain);
+    const accepted = await this.access.withScope(
+      actor,
+      target,
+      proof.ownerId === actor.principal.id ? 'read' : 'share',
+      (context) => {
+        const key = this.vault.key(context, policy, proof.key.generation, true);
+
+        return this.consumeChallenge(context, key, proof);
+      },
+    );
+
+    if (!accepted) {
+      throw new HttpError(400, 'device_challenge_invalid');
+    }
+  }
+
+  private async consumeChallenge(context: ScopeAccess, key: DeviceProof['key'], proof: DeviceProof) {
+    const [challenge] = await context.tx
+      .update(keyChallenges)
+      .set({ consumedAt: new Date() })
+      .where(
+        and(
+          eq(keyChallenges.tenantId, key.scope.tenantId),
+          eq(keyChallenges.scopeId, context.scope.id),
+          eq(keyChallenges.domain, key.domain),
+          eq(keyChallenges.id, proof.requestId),
+          isNull(keyChallenges.consumedAt),
+          gt(keyChallenges.expiresAt, new Date()),
+        ),
+      )
+      .returning();
+
+    return (
+      challenge &&
+      deviceProofMessage(challenge.value) === deviceProofMessage(proof) &&
+      deviceProofMessage({ ...proof, key }) === deviceProofMessage(proof)
+    );
+  }
+
+  private deviceScope(context: ScopeAccess, domain: string) {
+    return and(
+      eq(keyDevices.tenantId, context.target.tenantId),
+      eq(keyDevices.scopeId, context.scope.id),
+      eq(keyDevices.domain, domain),
+    );
+  }
+}
+
+function pairingStepUpdate(message: PairingCodeMessage) {
+  const { pairingR1, pairingA1, pairingR2 } = keyChallenges;
+
+  switch (message.step) {
+    case 'r1':
+      return { slot: pairingR1, previous: undefined, values: { pairingR1: message.r1 } };
+    case 'a1':
+      return { slot: pairingA1, previous: pairingR1, values: { pairingA1: message.a1 } };
+    case 'r2':
+      return { slot: pairingR2, previous: pairingA1, values: { pairingR2: message.r2 } };
+  }
+}

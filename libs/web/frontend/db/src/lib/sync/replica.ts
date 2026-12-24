@@ -1,0 +1,441 @@
+import {
+  CryptoContractError,
+  dataAad,
+  scopeTuple,
+  serializeDataEnvelope,
+  syncStateDigest,
+  syncWriteSchema,
+  verifySyncRecovery,
+  verifySyncPage,
+  VaultError,
+  type CryptoScope,
+  type DataEnvelope,
+  type KeyDomain,
+  type MembershipCrypto,
+  type SyncCheckpointDigest,
+  type SyncEvent,
+  type SyncHead,
+  type SyncPage,
+  type SyncPin,
+  type SyncStateMembership,
+  type SyncStateUnit,
+} from '@visomi-stack/shared-db';
+
+export type ReplicaPin = SyncPin;
+export type PendingWrite = ReturnType<typeof syncWriteSchema.parse>;
+export type ReplicaStorage = {
+  pin: (id: string) => Promise<ReplicaPin>;
+  commit: (
+    id: string,
+    expected: ReplicaPin,
+    next: ReplicaPin,
+    events: readonly SyncEvent[],
+    replacement?: { units: readonly SyncStateUnit[]; signal: AbortSignal },
+  ) => Promise<void>;
+  snapshot: (id: string, expected: ReplicaPin) => Promise<SyncStateUnit[]>;
+  unit: (id: string, objectId: string) => Promise<DataEnvelope | undefined>;
+  revision: (id: string, objectId: string) => Promise<number>;
+  enqueue: (id: string, value: PendingWrite, expected?: ReplicaPin) => Promise<void>;
+  pending: (id: string) => Promise<PendingWrite | undefined>;
+  requiresRebase: (id: string, operationId: string) => Promise<boolean>;
+  /** Delete only after commit observed the exact pending envelope in authenticated history. */
+  acknowledged: (id: string, operationId: string) => Promise<void>;
+  /** Explicit domain/user decision: replace or discard this exact operation. Retry logic never calls this. */
+  resolve: (id: string, operationId: string, replacement: PendingWrite | null, automatic?: boolean) => Promise<void>;
+};
+export type ReplicaTransport = {
+  pull: (head: SyncHead, signal: AbortSignal) => Promise<unknown>;
+  push: (value: PendingWrite, signal: AbortSignal) => Promise<unknown>;
+};
+type ReplicaCheckpoints = {
+  crypto: MembershipCrypto;
+  membership: () => SyncStateMembership | undefined;
+  deviceId: string;
+  publish: (head: SyncHead, stateDigest: string, signal: AbortSignal) => Promise<void>;
+};
+
+/** One stream per instance. Domain merge/rebase is explicit; conflicts preserve the encrypted outbox. */
+export class SyncReplica {
+  private readonly store: ReplicaStorage;
+  private readonly transport: ReplicaTransport;
+  private readonly digest: SyncCheckpointDigest;
+  private readonly authenticate: (envelope: DataEnvelope) => Promise<void>;
+  private readonly minimumEpoch: number;
+  private readonly reconcileWriter?: (accepted: number) => Promise<void>;
+  private readonly checkpoints?: ReplicaCheckpoints;
+
+  private epoch = 0;
+  private controller = new AbortController();
+  private writerPin?: ReplicaPin;
+  private writerReconciled = false;
+
+  constructor(
+    private readonly id: string,
+    private readonly key: KeyDomain,
+    private readonly target: CryptoScope,
+    options: {
+      store: ReplicaStorage;
+      transport: ReplicaTransport;
+      digest: SyncCheckpointDigest;
+      authenticate: (envelope: DataEnvelope) => Promise<void>;
+      minimumEpoch?: number;
+      reconcileWriter?: (accepted: number) => Promise<void>;
+      checkpoints?: ReplicaCheckpoints;
+    },
+  ) {
+    this.store = options.store;
+    this.transport = options.transport;
+    this.digest = options.digest;
+    this.authenticate = options.authenticate;
+    this.minimumEpoch = options.minimumEpoch ?? 1;
+    this.reconcileWriter = options.reconcileWriter;
+    this.checkpoints = options.checkpoints;
+  }
+
+  async pull(complete = false): Promise<SyncPage> {
+    const epoch = this.epoch;
+    const signal = this.controller.signal;
+    const pin = await this.store.pin(this.id);
+    const { raw, base, replacement } = await this.pullStart(pin, epoch, signal);
+    const { page, next, events } = await this.verifyPages(raw, base, complete, epoch, signal);
+
+    if (replacement && (page.generation !== base.generation || page.epoch !== base.epoch)) {
+      throw new CryptoContractError('context-mismatch');
+    }
+
+    this.current(epoch);
+
+    if (replacement) {
+      await this.store.commit(this.id, pin, next, events, replacement);
+    } else {
+      await this.store.commit(this.id, pin, next, events);
+    }
+
+    this.current(epoch);
+
+    await this.reconcileAtHead(page, next, epoch);
+
+    const checkpoints = this.checkpoints;
+
+    if (
+      page.checkpointRequested &&
+      !page.more &&
+      checkpoints &&
+      page.phase === 'ready' &&
+      page.generation === this.key.generation
+    ) {
+      await this.publishCheckpoint(checkpoints, next, epoch, signal);
+    }
+
+    this.current(epoch);
+
+    return page;
+  }
+
+  async requireWriter(expected?: ReplicaPin): Promise<ReplicaPin> {
+    const epoch = this.epoch;
+    const pin = await this.store.pin(this.id);
+
+    this.current(epoch);
+
+    const headChanged = expected !== undefined && !samePin(expected, pin);
+    const reconciled = this.writerReconciled && samePin(this.writerPin, pin);
+
+    if (this.reconcileWriter && (!reconciled || headChanged)) {
+      this.writerReconciled = false;
+
+      throw new VaultError('writer-sync-required');
+    }
+
+    return pin;
+  }
+
+  async enqueue(input: PendingWrite): Promise<void> {
+    const value = syncWriteSchema.safeParse(input);
+
+    if (!value.success) {
+      throw new CryptoContractError('malformed');
+    }
+
+    const expected = {
+      ...value.data.envelope.context,
+      key: { ...this.key, generation: value.data.envelope.context.key.generation },
+      target: this.target,
+    };
+
+    if (dataAad(expected) !== dataAad(value.data.envelope.context)) {
+      throw new CryptoContractError('context-mismatch');
+    }
+
+    if (this.reconcileWriter) {
+      const pin = await this.requireWriter();
+
+      await this.store.enqueue(this.id, value.data, pin);
+
+      return;
+    }
+
+    await this.store.enqueue(this.id, value.data);
+  }
+
+  async flush(complete = false): Promise<void> {
+    const epoch = this.epoch;
+    const pending = await this.store.pending(this.id);
+
+    this.current(epoch);
+
+    if (!pending) {
+      return;
+    }
+
+    await this.requireRetryable(pending, epoch);
+
+    // Ack loss retries identical bytes. Conflicts/offline/rotation leave the outbox intact for explicit client rebase.
+    await this.transport.push(pending, this.controller.signal);
+
+    this.current(epoch);
+    // Pull and authenticate committed history before dropping the only pending copy.
+    let page: SyncPage;
+
+    do {
+      const result = await this.pull(complete);
+
+      page = result;
+    } while (page.more);
+    this.current(epoch);
+
+    await this.requireRetryable(pending, epoch);
+
+    await this.store.acknowledged(this.id, pending.operationId);
+
+    this.current(epoch);
+  }
+
+  async resolve(operationId: string, replacement: PendingWrite | null, automatic = false): Promise<void> {
+    if (replacement) {
+      if (this.reconcileWriter) {
+        await this.requireWriter();
+      }
+
+      const value = syncWriteSchema.safeParse(replacement);
+
+      if (!value.success) {
+        throw new CryptoContractError('malformed');
+      }
+
+      const expected = {
+        ...value.data.envelope.context,
+        key: { ...this.key, generation: value.data.envelope.context.key.generation },
+        target: this.target,
+      };
+
+      if (dataAad(expected) !== dataAad(value.data.envelope.context)) {
+        throw new CryptoContractError('context-mismatch');
+      }
+
+      await this.store.resolve(this.id, operationId, value.data, automatic);
+    } else {
+      await this.store.resolve(this.id, operationId, null, automatic);
+    }
+  }
+
+  stop(): void {
+    this.writerPin = undefined;
+    this.writerReconciled = false;
+    this.epoch++;
+    this.controller.abort();
+    this.controller = new AbortController();
+  }
+
+  private async requireRetryable(pending: PendingWrite, epoch: number) {
+    const needsRebase = await this.store.requiresRebase(this.id, pending.operationId);
+
+    this.current(epoch);
+
+    if (needsRebase) {
+      throw new VaultError('revision-conflict');
+    }
+  }
+
+  private async pullStart(pin: ReplicaPin, epoch: number, signal: AbortSignal) {
+    const raw = await this.pullFrom(pin, epoch, signal);
+    const checkpoints = this.checkpoints;
+
+    if (!checkpoints || !raw || typeof raw !== 'object' || !('floor' in raw)) {
+      return { raw, base: pin };
+    }
+
+    const membership = checkpoints.membership();
+
+    if (!membership) {
+      throw new CryptoContractError('context-mismatch');
+    }
+
+    const state = await verifySyncRecovery(raw, {
+      pin,
+      key: this.key,
+      target: this.target,
+      crypto: checkpoints.crypto,
+      membership,
+      recoveryDeviceId: checkpoints.deviceId,
+      authenticate: (envelope) => this.authenticateCurrent(envelope, epoch),
+    });
+    const base = { ...state.proof.head, generation: this.key.generation, epoch: membership.head.pin.epoch };
+    const continuation = await this.pullFrom(base, epoch, signal);
+
+    return { raw: continuation, base, replacement: { units: state.units, signal } };
+  }
+
+  private async verifyPages(raw: unknown, base: ReplicaPin, complete: boolean, epoch: number, signal: AbortSignal) {
+    const first = await this.verifyPage(raw, base, epoch);
+    let { page, next } = first;
+    const events: SyncEvent[] = [];
+    let bytes = 0;
+
+    this.requireWriterAnchor(page);
+
+    if (!complete) {
+      return { page, next, events: page.events };
+    }
+
+    while (true) {
+      for (const event of page.events) {
+        bytes += serializeDataEnvelope(event.envelope).length;
+
+        if (bytes > 67_108_864) {
+          throw new CryptoContractError('quota-exceeded');
+        }
+
+        events.push(event);
+      }
+
+      if (!page.more) {
+        return { page, next, events };
+      }
+
+      const response = await this.pullFrom(next, epoch, signal);
+      const verified = await this.verifyPage(response, next, epoch);
+
+      page = verified.page;
+      next = verified.next;
+
+      if (
+        first.page.generation !== page.generation ||
+        first.page.epoch !== page.epoch ||
+        first.page.phase !== page.phase ||
+        first.page.head.cursor !== page.head.cursor ||
+        first.page.head.checkpoint !== page.head.checkpoint
+      ) {
+        throw new CryptoContractError('context-mismatch');
+      }
+    }
+  }
+
+  private requireWriterAnchor(page: SyncPage): void {
+    const writer = this.writerPin;
+
+    if (!writer) {
+      return;
+    }
+
+    const differentCheckpoint = page.head.cursor === writer.cursor && page.head.checkpoint !== writer.checkpoint;
+
+    if (
+      page.head.cursor < writer.cursor ||
+      differentCheckpoint ||
+      page.generation < writer.generation ||
+      page.epoch < writer.epoch
+    ) {
+      throw new CryptoContractError('context-mismatch');
+    }
+  }
+
+  private async reconcileAtHead(page: SyncPage, next: ReplicaPin, epoch: number): Promise<void> {
+    if (!this.reconcileWriter || page.more) {
+      return;
+    }
+
+    this.writerReconciled = false;
+
+    if (page.phase !== 'ready' || page.generation !== this.key.generation) {
+      return;
+    }
+
+    if (page.writerAccepted === undefined) {
+      throw new VaultError('writer-sync-required');
+    }
+
+    await this.reconcileWriter(page.writerAccepted);
+
+    this.current(epoch);
+    this.writerPin = next;
+    this.writerReconciled = true;
+  }
+
+  private async publishCheckpoint(
+    checkpoints: ReplicaCheckpoints,
+    pin: ReplicaPin,
+    epoch: number,
+    signal: AbortSignal,
+  ) {
+    const head = { cursor: pin.cursor, checkpoint: pin.checkpoint };
+
+    try {
+      const units = await this.store.snapshot(this.id, pin);
+      const stateDigest = await syncStateDigest(units, head, this.key, this.target, this.digest);
+
+      this.current(epoch);
+
+      await checkpoints.publish(head, stateDigest, signal);
+    } catch (error) {
+      // Another tab can advance the replica before we read its state. The next pull can retry.
+      if (!(error instanceof VaultError && error.code === 'revision-conflict')) {
+        throw error;
+      }
+    }
+  }
+
+  private async pullFrom(pin: ReplicaPin, epoch: number, signal: AbortSignal) {
+    this.current(epoch);
+    const raw = await this.transport.pull({ cursor: pin.cursor, checkpoint: pin.checkpoint }, signal);
+
+    this.current(epoch);
+
+    return raw;
+  }
+
+  private verifyPage(raw: unknown, pin: ReplicaPin, epoch: number) {
+    return verifySyncPage(raw, {
+      pin,
+      key: this.key,
+      target: this.target,
+      minimumEpoch: this.minimumEpoch,
+      digest: this.digest,
+      authenticate: (envelope) => this.authenticateCurrent(envelope, epoch),
+    });
+  }
+
+  private async authenticateCurrent(envelope: DataEnvelope, epoch: number) {
+    await this.authenticate(envelope);
+
+    this.current(epoch);
+  }
+
+  private current(epoch: number) {
+    if (epoch !== this.epoch) {
+      throw new CryptoContractError('context-mismatch');
+    }
+  }
+}
+
+function samePin(left: ReplicaPin | undefined, right: ReplicaPin): boolean {
+  return (
+    left?.cursor === right.cursor &&
+    left.checkpoint === right.checkpoint &&
+    left.generation === right.generation &&
+    left.epoch === right.epoch
+  );
+}
+
+export const replicaId = (ownerId: string, key: Omit<KeyDomain, 'generation'>, target: CryptoScope) =>
+  JSON.stringify([ownerId, key.product, key.domain, scopeTuple(key.scope), scopeTuple(target)]);

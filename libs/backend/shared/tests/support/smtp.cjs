@@ -1,0 +1,46 @@
+const { appendFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+const { SMTPServer } = require('smtp-server');
+
+// The isolated container's preload explicitly owns this test-only SMTP server.
+function startTestSmtp({ host = '127.0.0.1', failFirst = false } = {}) {
+  if (process.env.E2E_CONTAINER !== 'true' || !process.env.E2E_TELEMETRY_DIR) {
+    throw new Error('isolated_mailbox_required');
+  }
+
+  let rejectNext = failFirst;
+  const server = new SMTPServer({
+    logger: false,
+    disabledCommands: ['AUTH', 'STARTTLS'],
+    onData(stream, session, callback) {
+      let raw = '';
+
+      stream.on('data', (chunk) => {
+        raw += String(chunk);
+      });
+      stream.on('end', () => {
+        if (rejectNext) {
+          rejectNext = false;
+          callback(Object.assign(new Error('synthetic_smtp_retry'), { responseCode: 451 }));
+
+          return;
+        }
+
+        appendFileSync(
+          join(process.env.E2E_TELEMETRY_DIR, 'mailbox.jsonl'),
+          `${JSON.stringify({ to: session.envelope.rcptTo[0].address, raw })}\n`,
+        );
+        callback();
+      });
+    },
+  });
+
+  server.listen(2525, host);
+  process.once('SIGTERM', () => server.close());
+  process.once('SIGINT', () => server.close());
+
+  return server;
+}
+
+module.exports = { startTestSmtp };

@@ -1,0 +1,258 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NX_DAEMON: 'false'
+  ASTRO_TELEMETRY_DISABLED: '1'
+  TEST_COMPOSE_CLI: docker
+  DEV_PORT_BASE: legacy
+  NX_TASK_COMMAND: ${{ github.event_name == 'workflow_dispatch' && 'run-many' || 'affected' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      e2e-projects: ${{ steps.selection.outputs.e2e-projects }}
+      auth-e2e-projects: ${{ steps.selection.outputs.auth-e2e-projects }}
+      has-e2e: ${{ steps.selection.outputs.has-e2e }}
+      has-auth-e2e: ${{ steps.selection.outputs.has-auth-e2e }}
+      has-container: ${{ steps.selection.outputs.has-container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check Stack conformance and baseline growth
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base=()
+          if [ -n "$PR_BASE_SHA" ]; then
+            baseline="$RUNNER_TEMP/stack-base-baseline.json"
+            if git cat-file -e "$PR_BASE_SHA:stack-baseline.json" 2>/dev/null; then
+              git show "$PR_BASE_SHA:stack-baseline.json" > "$baseline"
+              base+=(--base-baseline "$baseline")
+            else
+              echo "The PR introduces stack-baseline.json. Skipping the baseline growth comparison."
+            fi
+          fi
+          pnpm nx run nx-stack:stack-check --parallel=2 "${base[@]}"
+      - name: Check E2E impact before building
+        run: |
+          test ! -e dist
+          pnpm nx run web-app-e2e:e2e-impact-check
+      - name: Select affected E2E and container checks
+        id: selection
+        env:
+          FULL_CHECK: ${{ github.event_name == 'workflow_dispatch' }}
+          E2E_MODE: ${{ github.event_name == 'pull_request' && 'pull_request' || 'full' }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          selection=()
+          if [ "$FULL_CHECK" != true ]; then
+            selection+=(--affected)
+          fi
+          pnpm exec tsx tools/e2e-impact/cli.ts ci "$E2E_MODE" "$PR_BASE_SHA" "$PR_HEAD_SHA" > "$RUNNER_TEMP/e2e-selection.json"
+          pnpm nx show projects "${selection[@]}" -t container-check --json > "$RUNNER_TEMP/container-projects.json"
+          echo "e2e-projects=$(jq -c .e2e "$RUNNER_TEMP/e2e-selection.json")" >> "$GITHUB_OUTPUT"
+          echo "auth-e2e-projects=$(jq -c .auth "$RUNNER_TEMP/e2e-selection.json")" >> "$GITHUB_OUTPUT"
+          echo "has-e2e=$(jq '.e2e | length > 0' "$RUNNER_TEMP/e2e-selection.json")" >> "$GITHUB_OUTPUT"
+          echo "has-auth-e2e=$(jq '.auth | length > 0' "$RUNNER_TEMP/e2e-selection.json")" >> "$GITHUB_OUTPUT"
+          echo "has-container=$(jq 'length > 0' "$RUNNER_TEMP/container-projects.json")" >> "$GITHUB_OUTPUT"
+      - name: Check changed-file formatting
+        run: pnpm nx format:check --base="$NX_BASE" --head="$NX_HEAD"
+      - name: Lint and check types, email templates, deployment and vectors
+        # Check email freshness before builds and tests can regenerate the templates.
+        run: |
+          cores=$(nproc)
+          pnpm nx "$NX_TASK_COMMAND" -t lint typecheck typecheck-tests emails-check deployment-check vectors-check --parallel="$((cores > 3 ? 3 : cores))"
+      - name: Install Chromium for integration tests
+        # Vault integration executes native WebCrypto/PRF/IndexedDB in Chromium.
+        # The later E2E job has a separate filesystem and cannot install it here.
+        # This uses the workspace's existing pinned Playwright version.
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Build applications and run unit and isolated integration tests
+        run: pnpm nx "$NX_TASK_COMMAND" -t build test mail-integration --parallel=2
+      - name: Verify the Stack npm package
+        run: pnpm nx run nx-stack:pack --parallel=2
+
+  e2e:
+    needs: verify
+    if: needs.verify.outputs.has-e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.verify.outputs.e2e-projects) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install site browsers
+        if: matrix.project == 'web-site'
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Start the app browser server
+        id: app-browsers
+        if: matrix.project == 'web-app-e2e'
+        # Match the frozen Playwright version. Host networking keeps the runner's loopback fixtures reachable.
+        run: &start-app-browser-server |
+          port=$(pnpm --silent ports browser)
+          pnpm --silent ports --check browser
+          version=$(node -p "require('@playwright/test/package.json').version")
+          image="mcr.microsoft.com/playwright:v$version-noble"
+          # Retry the image pull to recover from transient registry or network errors.
+          for attempt in 1 2 3; do
+            if docker pull "$image"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Failed to pull $image after $attempt attempts." >&2
+              exit 1
+            fi
+            sleep "$((attempt * 2))"
+          done
+          # Node request contexts and browser engines must resolve the same test hosts.
+          container=$(docker run --pull never --detach --init --network host --ipc host --user pwuser \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/node_modules,target=/work/node_modules,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/libs/development/testing/src/loopback-origins.cjs,target=/work/loopback-origins.cjs,readonly" \
+            --add-host site.stack.localhost:127.0.0.1 --add-host auth.stack.localhost:127.0.0.1 \
+            --add-host app.stack.localhost:127.0.0.1 --add-host vault.stack.localhost:127.0.0.1 \
+            "$image" \
+            node --require /work/loopback-origins.cjs /work/node_modules/@playwright/test/cli.js run-server --host 127.0.0.1 --port "$port")
+          echo "container=$container" >> "$GITHUB_OUTPUT"
+          echo "endpoint=ws://127.0.0.1:$port/" >> "$GITHUB_OUTPUT"
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 --max-time 2 \
+            "http://127.0.0.1:$port/" > /dev/null
+      - name: Run end-to-end tests
+        env:
+          E2E_SELECTION: ${{ toJSON(matrix) }}
+          PW_TEST_CONNECT_WS_ENDPOINT: ${{ steps.app-browsers.outputs.endpoint }}
+        run: pnpm exec tsx tools/e2e-impact/cli.ts execute "$E2E_SELECTION"
+      - &stop-app-browser-server
+        name: Stop the app browser server
+        if: always() && steps.app-browsers.outputs.container != ''
+        env:
+          BROWSER_CONTAINER: ${{ steps.app-browsers.outputs.container }}
+        run: docker rm --force "$BROWSER_CONTAINER"
+
+  auth-e2e:
+    name: Auth E2E (${{ matrix.browser }}, ${{ matrix.shard || 'stress' }})
+    needs: verify
+    if: needs.verify.outputs.has-auth-e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.verify.outputs.auth-e2e-projects) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start the app browser server
+        id: app-browsers
+        run: *start-app-browser-server
+      - name: Run authentication end-to-end tests
+        env:
+          E2E_SELECTION: ${{ toJSON(matrix) }}
+          PW_TEST_CONNECT_WS_ENDPOINT: ${{ steps.app-browsers.outputs.endpoint }}
+        run: pnpm exec tsx tools/e2e-impact/cli.ts execute "$E2E_SELECTION"
+      - name: Upload Playwright failure context
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: auth-e2e-${{ matrix.browser }}-${{ strategy.job-index }}-failure-context
+          path: |
+            dist/.playwright/apps/web/app-e2e/auth-output/**/error-context.md
+            dist/.playwright/apps/web/app-e2e/auth-output/**/attachments/browser-console-errors-*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      - *stop-app-browser-server
+
+  container:
+    needs: verify
+    if: needs.verify.outputs.has-container == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build and verify the production image
+        run: pnpm nx run web-gateway:container-check
+      - name: Verify private trace storage and capture policy
+        run: pnpm nx run web-gateway:jaeger-check
+
+  required:
+    if: always()
+    needs: [verify, e2e, auth-e2e, container]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every selected verification job
+        env:
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+          AUTH_E2E_RESULT: ${{ needs.auth-e2e.result }}
+          CONTAINER_RESULT: ${{ needs.container.result }}
+          HAS_E2E: ${{ needs.verify.outputs.has-e2e }}
+          HAS_AUTH_E2E: ${{ needs.verify.outputs.has-auth-e2e }}
+          HAS_CONTAINER: ${{ needs.verify.outputs.has-container }}
+        run: |
+          test "$VERIFY_RESULT" = success
+          if [ "$HAS_E2E" = true ]; then
+            test "$E2E_RESULT" = success
+          else
+            test "$HAS_E2E" = false && test "$E2E_RESULT" = skipped
+          fi
+          if [ "$HAS_AUTH_E2E" = true ]; then
+            test "$AUTH_E2E_RESULT" = success
+          else
+            test "$HAS_AUTH_E2E" = false
+            test "$AUTH_E2E_RESULT" = skipped
+          fi
+          if [ "$HAS_CONTAINER" = true ]; then
+            test "$CONTAINER_RESULT" = success
+          else
+            test "$HAS_CONTAINER" = false && test "$CONTAINER_RESULT" = skipped
+          fi

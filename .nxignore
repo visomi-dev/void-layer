@@ -1,0 +1,9 @@
+# These files declare Node module format; their tools belong to existing Nx targets.
+.opencode/package.json
+cache/
+tmp/
+.husky/*
+!.husky/pre-push
+.nx
+.vscode
+node_modules

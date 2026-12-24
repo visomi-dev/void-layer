@@ -1,0 +1,533 @@
+{
+  "status": "PUBLIC-SYNTHETIC-VECTORS-NEVER-USE-IN-PRODUCTION",
+  "dataKeyHex": "7171717171717171717171717171717171717171717171717171717171717171",
+  "membership": {
+    "ownerId": "44444444-4444-4444-8444-444444444444",
+    "records": [
+      {
+        "version": 2,
+        "payload": {
+          "ownerId": "44444444-4444-4444-8444-444444444444",
+          "key": {
+            "product": "visomi-stack",
+            "domain": "private-resources",
+            "scope": {
+              "kind": "resource",
+              "tenantId": "11111111-1111-4111-8111-111111111111",
+              "groupId": null,
+              "resourceId": "22222222-2222-4222-8222-222222222222"
+            },
+            "generation": 1
+          },
+          "epoch": 1,
+          "signer": "55555555-5555-4555-8555-555555555555",
+          "previous": null,
+          "change": {
+            "kind": "bootstrap",
+            "proof": {
+              "format": "visomi.device-enrollment",
+              "version": 1,
+              "key": {
+                "product": "visomi-stack",
+                "domain": "private-resources",
+                "scope": {
+                  "kind": "resource",
+                  "tenantId": "11111111-1111-4111-8111-111111111111",
+                  "groupId": null,
+                  "resourceId": "22222222-2222-4222-8222-222222222222"
+                },
+                "generation": 1
+              },
+              "ownerId": "44444444-4444-4444-8444-444444444444",
+              "deviceId": "55555555-5555-4555-8555-555555555555",
+              "requestId": "66666666-6666-4666-8666-666666666666",
+              "challenge": "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws",
+              "expiresAt": "2030-01-01T00:00:00.000Z",
+              "keys": {
+                "signing": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES5RdtbqWIsDrsA59lXOGBZg77reaH2X-_bM9wn4nuQf4azG5Kp7HGdGyil4mUySKguP2mDuYxk1XTQ7QkLHkhg",
+                "encryption": "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAt8LunIO5lXhmHSchR0BCN0G4wz2j7FL7dPzOJ1hdVRvx-ryEjxWfgX1_GCkO3Tt8NYQOylK19IDairguqP1JJGL6uT3svu72DcHynimmBzbAxqF4qVudVxdHRaGmsW0YSjC1GKXUdq0vLDNRgmkDyT_Wb3OPn9IQAp0D9jEPOWFN8q1tu4ZiiFgjzDxSh8A00xgoe-ihJLha4dtQjMiUSgSmYSUvnY8P8bn68hCGoug-6GzkYTC9HCF8v-6mgYB8C3yauyDTaQLFPbIvdiJp3sOYv51h-uswTI5N6RTq-TsKuhWij6ZUSaoG-Dmr7We6PHMYGCMQ3x4p9jED5iLpIjls_fP74nCr7WjrvZ7XkdkE4HgE938Ai1Tr43Izviv-VxBSrGzhG_JGXQVhp9hxnHKA7O7dX0yN1vUD-7i6lcQ5wRJ8Yek6UAFiOJuXbTRUnDDLcViP_JYvv62Q7GLBgIiIZteGY9gKJrrgQVGdDFStvkB8hgERCbwVXxxmFal3AgMBAAE"
+              },
+              "proof": "MbnHLK8f0cSMP_srGvsvfwMspyhA_gXmDxzFNuQjAwsOGnHvccUY5hNRSx_oba5DZvnrvo1lrXSk0ps3mhrbCQ"
+            },
+            "memberKind": "device"
+          }
+        },
+        "signature": "n6fFr_dffIUBYfDRG_3c_f03DWwwVPa7Dk-KLnQfQwRsv-AD7Dm7zngX04HBCy-Hdo8mARr_NbKS4Pf5FY2IbQ",
+        "next": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU"
+      }
+    ]
+  },
+  "membershipPin": {
+    "epoch": 1,
+    "checkpoint": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU"
+  },
+  "target": {
+    "kind": "resource",
+    "tenantId": "11111111-1111-4111-8111-111111111111",
+    "groupId": null,
+    "resourceId": "22222222-2222-4222-8222-222222222222"
+  },
+  "key": {
+    "product": "visomi-stack",
+    "domain": "private-resources",
+    "scope": {
+      "kind": "resource",
+      "tenantId": "11111111-1111-4111-8111-111111111111",
+      "groupId": null,
+      "resourceId": "22222222-2222-4222-8222-222222222222"
+    },
+    "generation": 1
+  },
+  "live": {
+    "protocol": 1,
+    "floor": {
+      "cursor": 1,
+      "checkpoint": "7B6rEDnDzCnAkdqw1n6ZFe9JXwqIrSFTyenDQ2trhHs"
+    },
+    "proof": {
+      "head": {
+        "cursor": 1,
+        "checkpoint": "7B6rEDnDzCnAkdqw1n6ZFe9JXwqIrSFTyenDQ2trhHs"
+      },
+      "membershipCheckpoint": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU",
+      "stateDigest": "JPML-kNSndLtiBJRLLlr199ERt_1Rcyr5gODO_7EN2Q",
+      "authorization": {
+        "key": {
+          "product": "visomi-stack",
+          "domain": "private-resources",
+          "scope": {
+            "kind": "resource",
+            "tenantId": "11111111-1111-4111-8111-111111111111",
+            "groupId": null,
+            "resourceId": "22222222-2222-4222-8222-222222222222"
+          },
+          "generation": 1
+        },
+        "target": {
+          "kind": "resource",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "groupId": null,
+          "resourceId": "22222222-2222-4222-8222-222222222222"
+        },
+        "deviceId": "55555555-5555-4555-8555-555555555555",
+        "operationId": "0192c537-c600-7000-8000-000000000001",
+        "epoch": 1,
+        "action": "sync",
+        "bodyHash": "Pi8zUSXcH-j1yOnHTuuTlQzj4FvOvyCiQRbjkI55V-8",
+        "signature": "xLPlh8C-SqKMZoiDawOJYhKdracyFWKrw-omv4NOYgw5RolZcmkt8Hp_D2mKs9ewNjR1iopguilQNtARGxyXww"
+      }
+    },
+    "units": [
+      {
+        "objectId": "33333333-3333-4333-8333-333333333333",
+        "revision": 1,
+        "generation": 1,
+        "envelope": {
+          "format": "visomi.data",
+          "version": 1,
+          "algorithm": "A256GCM",
+          "context": {
+            "key": {
+              "product": "visomi-stack",
+              "domain": "private-resources",
+              "scope": {
+                "kind": "resource",
+                "tenantId": "11111111-1111-4111-8111-111111111111",
+                "groupId": null,
+                "resourceId": "22222222-2222-4222-8222-222222222222"
+              },
+              "generation": 1
+            },
+            "target": {
+              "kind": "resource",
+              "tenantId": "11111111-1111-4111-8111-111111111111",
+              "groupId": null,
+              "resourceId": "22222222-2222-4222-8222-222222222222"
+            },
+            "objectId": "33333333-3333-4333-8333-333333333333",
+            "schemaVersion": 1,
+            "revision": 1,
+            "kind": "record",
+            "previousCheckpoint": null
+          },
+          "nonce": "AQEBAQEBAQEBAQEB",
+          "ciphertext": "6kBB2M2MJZUNkn4UG8nERQyCKAuCUT9NnmyGEDeQFqMmSgns1uQifT37pR_M"
+        }
+      }
+    ]
+  },
+  "deleted": {
+    "protocol": 1,
+    "floor": {
+      "cursor": 2,
+      "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM"
+    },
+    "proof": {
+      "head": {
+        "cursor": 2,
+        "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM"
+      },
+      "membershipCheckpoint": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU",
+      "stateDigest": "4PtOG_7h2WqQk1k2ku_Xhalj3TyIaOVSxKykl-8Nba8",
+      "authorization": {
+        "key": {
+          "product": "visomi-stack",
+          "domain": "private-resources",
+          "scope": {
+            "kind": "resource",
+            "tenantId": "11111111-1111-4111-8111-111111111111",
+            "groupId": null,
+            "resourceId": "22222222-2222-4222-8222-222222222222"
+          },
+          "generation": 1
+        },
+        "target": {
+          "kind": "resource",
+          "tenantId": "11111111-1111-4111-8111-111111111111",
+          "groupId": null,
+          "resourceId": "22222222-2222-4222-8222-222222222222"
+        },
+        "deviceId": "55555555-5555-4555-8555-555555555555",
+        "operationId": "0192c537-c600-7000-8000-000000000001",
+        "epoch": 1,
+        "action": "sync",
+        "bodyHash": "9Kas4vunzPt2HyHPkPpNdzyyZM0WW70Z5WkWBpuVrls",
+        "signature": "w7esg8h0Tw8P-l62GWBXsNE9muoYIEtkuf7Vfm1FMv_OCGSPQ7fzfvjH7bwwcVGdbhz5APf5NLIKYHp1ue1-EA"
+      }
+    },
+    "units": [
+      {
+        "objectId": "33333333-3333-4333-8333-333333333333",
+        "revision": 2,
+        "generation": 1,
+        "envelope": null
+      }
+    ]
+  },
+  "messages": {
+    "state": "[[\"33333333-3333-4333-8333-333333333333\",1,1,\"{\\\"format\\\":\\\"visomi.data\\\",\\\"version\\\":1,\\\"algorithm\\\":\\\"A256GCM\\\",\\\"context\\\":{\\\"key\\\":{\\\"product\\\":\\\"visomi-stack\\\",\\\"domain\\\":\\\"private-resources\\\",\\\"scope\\\":{\\\"kind\\\":\\\"resource\\\",\\\"tenantId\\\":\\\"11111111-1111-4111-8111-111111111111\\\",\\\"groupId\\\":null,\\\"resourceId\\\":\\\"22222222-2222-4222-8222-222222222222\\\"},\\\"generation\\\":1},\\\"target\\\":{\\\"kind\\\":\\\"resource\\\",\\\"tenantId\\\":\\\"11111111-1111-4111-8111-111111111111\\\",\\\"groupId\\\":null,\\\"resourceId\\\":\\\"22222222-2222-4222-8222-222222222222\\\"},\\\"objectId\\\":\\\"33333333-3333-4333-8333-333333333333\\\",\\\"schemaVersion\\\":1,\\\"revision\\\":1,\\\"kind\\\":\\\"record\\\",\\\"previousCheckpoint\\\":null},\\\"nonce\\\":\\\"AQEBAQEBAQEBAQEB\\\",\\\"ciphertext\\\":\\\"6kBB2M2MJZUNkn4UG8nERQyCKAuCUT9NnmyGEDeQFqMmSgns1uQifT37pR_M\\\"}\"]]",
+    "body": "[\"visomi.sync-state\",1,1,\"7B6rEDnDzCnAkdqw1n6ZFe9JXwqIrSFTyenDQ2trhHs\",\"ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU\",\"JPML-kNSndLtiBJRLLlr199ERt_1Rcyr5gODO_7EN2Q\"]",
+    "action": "[\"visomi.device-action\",2,\"visomi-stack\",\"private-resources\",[\"resource\",\"11111111-1111-4111-8111-111111111111\",null,\"22222222-2222-4222-8222-222222222222\"],1,[\"resource\",\"11111111-1111-4111-8111-111111111111\",null,\"22222222-2222-4222-8222-222222222222\"],\"55555555-5555-4555-8555-555555555555\",\"0192c537-c600-7000-8000-000000000001\",1,\"sync\",\"Pi8zUSXcH-j1yOnHTuuTlQzj4FvOvyCiQRbjkI55V-8\"]"
+  },
+  "negative": [
+    {
+      "id": "stale",
+      "pin": {
+        "cursor": 2,
+        "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM",
+        "generation": 1,
+        "epoch": 1
+      },
+      "response": {
+        "protocol": 1,
+        "floor": {
+          "cursor": 1,
+          "checkpoint": "7B6rEDnDzCnAkdqw1n6ZFe9JXwqIrSFTyenDQ2trhHs"
+        },
+        "proof": {
+          "head": {
+            "cursor": 1,
+            "checkpoint": "7B6rEDnDzCnAkdqw1n6ZFe9JXwqIrSFTyenDQ2trhHs"
+          },
+          "membershipCheckpoint": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU",
+          "stateDigest": "JPML-kNSndLtiBJRLLlr199ERt_1Rcyr5gODO_7EN2Q",
+          "authorization": {
+            "key": {
+              "product": "visomi-stack",
+              "domain": "private-resources",
+              "scope": {
+                "kind": "resource",
+                "tenantId": "11111111-1111-4111-8111-111111111111",
+                "groupId": null,
+                "resourceId": "22222222-2222-4222-8222-222222222222"
+              },
+              "generation": 1
+            },
+            "target": {
+              "kind": "resource",
+              "tenantId": "11111111-1111-4111-8111-111111111111",
+              "groupId": null,
+              "resourceId": "22222222-2222-4222-8222-222222222222"
+            },
+            "deviceId": "55555555-5555-4555-8555-555555555555",
+            "operationId": "0192c537-c600-7000-8000-000000000001",
+            "epoch": 1,
+            "action": "sync",
+            "bodyHash": "Pi8zUSXcH-j1yOnHTuuTlQzj4FvOvyCiQRbjkI55V-8",
+            "signature": "xLPlh8C-SqKMZoiDawOJYhKdracyFWKrw-omv4NOYgw5RolZcmkt8Hp_D2mKs9ewNjR1iopguilQNtARGxyXww"
+          }
+        },
+        "units": [
+          {
+            "objectId": "33333333-3333-4333-8333-333333333333",
+            "revision": 1,
+            "generation": 1,
+            "envelope": {
+              "format": "visomi.data",
+              "version": 1,
+              "algorithm": "A256GCM",
+              "context": {
+                "key": {
+                  "product": "visomi-stack",
+                  "domain": "private-resources",
+                  "scope": {
+                    "kind": "resource",
+                    "tenantId": "11111111-1111-4111-8111-111111111111",
+                    "groupId": null,
+                    "resourceId": "22222222-2222-4222-8222-222222222222"
+                  },
+                  "generation": 1
+                },
+                "target": {
+                  "kind": "resource",
+                  "tenantId": "11111111-1111-4111-8111-111111111111",
+                  "groupId": null,
+                  "resourceId": "22222222-2222-4222-8222-222222222222"
+                },
+                "objectId": "33333333-3333-4333-8333-333333333333",
+                "schemaVersion": 1,
+                "revision": 1,
+                "kind": "record",
+                "previousCheckpoint": null
+              },
+              "nonce": "AQEBAQEBAQEBAQEB",
+              "ciphertext": "6kBB2M2MJZUNkn4UG8nERQyCKAuCUT9NnmyGEDeQFqMmSgns1uQifT37pR_M"
+            }
+          }
+        ]
+      },
+      "expected": "context-mismatch"
+    },
+    {
+      "id": "incomplete",
+      "response": {
+        "protocol": 1,
+        "floor": {
+          "cursor": 2,
+          "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM"
+        },
+        "proof": {
+          "head": {
+            "cursor": 2,
+            "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM"
+          },
+          "membershipCheckpoint": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU",
+          "stateDigest": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+          "authorization": {
+            "key": {
+              "product": "visomi-stack",
+              "domain": "private-resources",
+              "scope": {
+                "kind": "resource",
+                "tenantId": "11111111-1111-4111-8111-111111111111",
+                "groupId": null,
+                "resourceId": "22222222-2222-4222-8222-222222222222"
+              },
+              "generation": 1
+            },
+            "target": {
+              "kind": "resource",
+              "tenantId": "11111111-1111-4111-8111-111111111111",
+              "groupId": null,
+              "resourceId": "22222222-2222-4222-8222-222222222222"
+            },
+            "deviceId": "55555555-5555-4555-8555-555555555555",
+            "operationId": "0192c537-c600-7000-8000-000000000001",
+            "epoch": 1,
+            "action": "sync",
+            "bodyHash": "GzlJSrwGVNdwwfkAGPaKez9eKg5tId6vM_-oUfqirsQ",
+            "signature": "l0en1PGCkmvKV6ophMDS6gtIhw4t9Xrx1oBG02Qcqp8UvraDPLQ9jOOWlucF6wcEap23Kpodinx5ZIjqEdGp_A"
+          }
+        },
+        "units": []
+      },
+      "expected": "context-mismatch"
+    },
+    {
+      "id": "wrong-scope",
+      "response": {
+        "protocol": 1,
+        "floor": {
+          "cursor": 2,
+          "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM"
+        },
+        "proof": {
+          "head": {
+            "cursor": 2,
+            "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM"
+          },
+          "membershipCheckpoint": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU",
+          "stateDigest": "4PtOG_7h2WqQk1k2ku_Xhalj3TyIaOVSxKykl-8Nba8",
+          "authorization": {
+            "key": {
+              "product": "visomi-stack",
+              "domain": "private-resources",
+              "scope": {
+                "kind": "resource",
+                "tenantId": "11111111-1111-4111-8111-111111111111",
+                "groupId": null,
+                "resourceId": "22222222-2222-4222-8222-222222222222"
+              },
+              "generation": 1
+            },
+            "target": {
+              "kind": "resource",
+              "tenantId": "11111111-1111-4111-8111-111111111111",
+              "groupId": null,
+              "resourceId": "99999999-9999-4999-8999-999999999999"
+            },
+            "deviceId": "55555555-5555-4555-8555-555555555555",
+            "operationId": "0192c537-c600-7000-8000-000000000001",
+            "epoch": 1,
+            "action": "sync",
+            "bodyHash": "9Kas4vunzPt2HyHPkPpNdzyyZM0WW70Z5WkWBpuVrls",
+            "signature": "0KyYpOEcapeSMyHUhl9xTtU9Z0qUdmgv-yUmCynWeedDEZtcNFGE6MQWqwLe6bBpcC3M0zQ82SUilBTMKIqO_A"
+          }
+        },
+        "units": [
+          {
+            "objectId": "33333333-3333-4333-8333-333333333333",
+            "revision": 2,
+            "generation": 1,
+            "envelope": null
+          }
+        ]
+      },
+      "expected": "context-mismatch"
+    },
+    {
+      "id": "wrong-signer",
+      "response": {
+        "protocol": 1,
+        "floor": {
+          "cursor": 2,
+          "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM"
+        },
+        "proof": {
+          "head": {
+            "cursor": 2,
+            "checkpoint": "ydxddQjQuqoReyPfEWgHRkVpa6W4AtWTNY-v3eV0rwM"
+          },
+          "membershipCheckpoint": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU",
+          "stateDigest": "4PtOG_7h2WqQk1k2ku_Xhalj3TyIaOVSxKykl-8Nba8",
+          "authorization": {
+            "key": {
+              "product": "visomi-stack",
+              "domain": "private-resources",
+              "scope": {
+                "kind": "resource",
+                "tenantId": "11111111-1111-4111-8111-111111111111",
+                "groupId": null,
+                "resourceId": "22222222-2222-4222-8222-222222222222"
+              },
+              "generation": 1
+            },
+            "target": {
+              "kind": "resource",
+              "tenantId": "11111111-1111-4111-8111-111111111111",
+              "groupId": null,
+              "resourceId": "22222222-2222-4222-8222-222222222222"
+            },
+            "deviceId": "99999999-9999-4999-8999-999999999999",
+            "operationId": "0192c537-c600-7000-8000-000000000001",
+            "epoch": 1,
+            "action": "sync",
+            "bodyHash": "9Kas4vunzPt2HyHPkPpNdzyyZM0WW70Z5WkWBpuVrls",
+            "signature": "7JqoIGga04xWy5OtEXOZLshRjYHmHWLF2e-wCxwya4APK51chIP6-A3VrUX1si1uCZTilfOxPbctD7fudCX99g"
+          }
+        },
+        "units": [
+          {
+            "objectId": "33333333-3333-4333-8333-333333333333",
+            "revision": 2,
+            "generation": 1,
+            "envelope": null
+          }
+        ]
+      },
+      "expected": "context-mismatch"
+    },
+    {
+      "id": "tampered",
+      "response": {
+        "protocol": 1,
+        "floor": {
+          "cursor": 1,
+          "checkpoint": "7B6rEDnDzCnAkdqw1n6ZFe9JXwqIrSFTyenDQ2trhHs"
+        },
+        "proof": {
+          "head": {
+            "cursor": 1,
+            "checkpoint": "7B6rEDnDzCnAkdqw1n6ZFe9JXwqIrSFTyenDQ2trhHs"
+          },
+          "membershipCheckpoint": "ELWOsAzjIJf4NdQwVvisg56qkiPZaKQR3w0Ec6tg3hU",
+          "stateDigest": "JPML-kNSndLtiBJRLLlr199ERt_1Rcyr5gODO_7EN2Q",
+          "authorization": {
+            "key": {
+              "product": "visomi-stack",
+              "domain": "private-resources",
+              "scope": {
+                "kind": "resource",
+                "tenantId": "11111111-1111-4111-8111-111111111111",
+                "groupId": null,
+                "resourceId": "22222222-2222-4222-8222-222222222222"
+              },
+              "generation": 1
+            },
+            "target": {
+              "kind": "resource",
+              "tenantId": "11111111-1111-4111-8111-111111111111",
+              "groupId": null,
+              "resourceId": "22222222-2222-4222-8222-222222222222"
+            },
+            "deviceId": "55555555-5555-4555-8555-555555555555",
+            "operationId": "0192c537-c600-7000-8000-000000000001",
+            "epoch": 1,
+            "action": "sync",
+            "bodyHash": "Pi8zUSXcH-j1yOnHTuuTlQzj4FvOvyCiQRbjkI55V-8",
+            "signature": "xLPlh8C-SqKMZoiDawOJYhKdracyFWKrw-omv4NOYgw5RolZcmkt8Hp_D2mKs9ewNjR1iopguilQNtARGxyXww"
+          }
+        },
+        "units": [
+          {
+            "objectId": "33333333-3333-4333-8333-333333333333",
+            "revision": 1,
+            "generation": 1,
+            "envelope": {
+              "format": "visomi.data",
+              "version": 1,
+              "algorithm": "A256GCM",
+              "context": {
+                "key": {
+                  "product": "visomi-stack",
+                  "domain": "private-resources",
+                  "scope": {
+                    "kind": "resource",
+                    "tenantId": "11111111-1111-4111-8111-111111111111",
+                    "groupId": null,
+                    "resourceId": "22222222-2222-4222-8222-222222222222"
+                  },
+                  "generation": 1
+                },
+                "target": {
+                  "kind": "resource",
+                  "tenantId": "11111111-1111-4111-8111-111111111111",
+                  "groupId": null,
+                  "resourceId": "22222222-2222-4222-8222-222222222222"
+                },
+                "objectId": "33333333-3333-4333-8333-333333333333",
+                "schemaVersion": 1,
+                "revision": 1,
+                "kind": "record",
+                "previousCheckpoint": null
+              },
+              "nonce": "AQEBAQEBAQEBAQEB",
+              "ciphertext": "60BB2M2MJZUNkn4UG8nERQyCKAuCUT9NnmyGEDeQFqMmSgns1uQifT37pR_M"
+            }
+          }
+        ]
+      },
+      "expected": "integrity-failure"
+    }
+  ]
+}

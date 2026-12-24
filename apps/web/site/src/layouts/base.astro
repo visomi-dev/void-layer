@@ -1,0 +1,52 @@
+---
+import '../styles/global.css';
+import SiteTelemetry from '../components/site/telemetry.astro';
+import favicon from '../../../../../assets/brand/favicon.svg?url';
+import darkFavicon from '../../../../../assets/brand/favicon-dark.svg?url';
+
+type Props = {
+  locale: 'en' | 'es';
+  title: string;
+  description?: string;
+  telemetry?: boolean;
+  lang?: 'en' | 'es' | 'es-MX';
+  ogType?: 'website' | 'article';
+};
+
+const { locale, title, description, telemetry = true, lang = locale, ogType = 'website' } = Astro.props;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    {description && <meta name="description" content={description} />}
+
+    <title>{title} · Visomi Stack</title>
+
+    <meta property="og:site_name" content="Visomi Stack" />
+
+    <meta property="og:type" content={ogType} />
+
+    <meta property="og:title" content={`${title} · Visomi Stack`} />
+
+    {description && <meta property="og:description" content={description} />}
+
+    <meta property="og:locale" content={{ en: 'en_US', es: 'es_ES', 'es-MX': 'es_MX' }[lang]} />
+
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+
+    <link rel="icon" type="image/svg+xml" href={darkFavicon} media="(prefers-color-scheme: dark)" />
+
+    <slot name="head" />
+
+    {telemetry && <SiteTelemetry />}
+  </head>
+
+  <body class="min-h-screen bg-white text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50">
+    <slot />
+  </body>
+</html>

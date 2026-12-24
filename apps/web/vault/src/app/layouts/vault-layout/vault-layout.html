@@ -1,0 +1,21 @@
+<app-authenticated-shell surface="vault" cloud [actions]="actions" [notices]="notices" />
+
+<ng-template #actions>
+  <app-vault-sync-indicator />
+
+  @if (canLockVault()) {
+    <button appUI type="button" variant="ghost" (click)="vault.lock()" i18n="@@vaultLockNow">Lock vault now</button>
+  }
+</ng-template>
+
+<ng-template #notices>
+  @for (request of pairings.pending(); track request.requestId) {
+    <div appUI="alert" class="flex flex-wrap items-center justify-between gap-2">
+      <span role="status" i18n="@@vaultPairingNotice">A device is waiting to link to your vault.</span>
+
+      <a appUI routerLink="/security" [queryParams]="reviewParams(request)" i18n="@@vaultPairingReview">
+        Review request
+      </a>
+    </div>
+  }
+</ng-template>

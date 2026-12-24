@@ -1,0 +1,605 @@
+# Deployment and telemetry
+
+This guide describes build artifacts, release verification and telemetry capture
+contracts. Keep environment inventories, hosting-provider details, resource IDs,
+regions, private endpoints, dashboard links and access instructions in private
+operational records rather than public documentation.
+
+## Build and runtime
+
+The repository-root `Dockerfile` defaults to `APP_NAME=web-gateway`. Its Nx build
+also builds the API, Angular app, Astro site, and realtime application.
+Production dependencies are installed in a separate stage. The final image
+preserves those compiled sibling artifacts, runs as the unprivileged `node`
+user, and omits pnpm and root development tooling. The same Dockerfile can
+select `web-api`, `web-realtime`, or `worker`. The worker image builds `jobs-worker`
+and starts `dist/apps/jobs/worker/main.js`. The Node base is pinned by version and
+multi-platform image digest. Compose defaults to the gateway and offers the
+`mail-worker` profile for queued mail.
+
+Application composition loads compiled sibling artifacts without starting extra
+listeners. The owning executable initializes and closes process-wide resources.
+Configure ingress, health checks and shutdown allowance in the target environment;
+do not infer them from development-container settings.
+
+The Cloudflare Worker in `apps/web/edge` validates percent encoding before an
+upstream proxy can turn malformed paths into 502 responses. It returns 400 for
+invalid paths and forwards valid requests unchanged. It has no request logging
+or tracing. Its deployment, request-quota behavior and rollback are documented
+in [the edge project](../apps/web/edge/README.md). Application releases do not
+deploy this Worker.
+
+The gateway also packages an explicit allowlist of versioned brand assets under
+`/static/brand/`, independently of localized frontend builds. Its build prerequisite
+checks the assets and their retention; the production smoke check verifies their
+bytes and HTTP behavior. See [email branding and BIMI](email-branding.md) for the
+mail-origin configuration, immutable URLs, rollback constraints and separate BIMI
+activation requirements.
+
+## CI and automatic deployments
+
+`.github/workflows/ci.yml` runs on every PR and push to `main`:
+
+1. `nrwl/nx-set-shas` resolves the last successful CI commit on `main` and the
+   current head. The verification job uses full Git history.
+2. `nx affected` selects lint, type checks, generated-email checks, builds, unit
+   tests, and isolated PostgreSQL and Redis/SMTP integration tests from that shared range.
+3. The same range selects regular E2E coverage and the production-container
+   check. Pull requests also stress directly changed auth specs using the
+   [PR diff](development.md#affected-end-to-end-specs). Each selected E2E
+   project builds its own required artifacts.
+4. The container task builds the worker and gateway images, checks public routes
+   and CSS, runs it with a read-only filesystem and temporary `/tmp`, verifies
+   its unprivileged user and absence of build tools, and checks SIGTERM exit.
+
+Manual `workflow_dispatch` runs use `run-many` for a full workspace check and
+select every E2E project and the container. Actions are pinned to verified
+upstream commit SHAs; update those SHAs deliberately with their version comments.
+
+The `required` job always runs. It accepts a skipped E2E/container job only when
+selection explicitly said there was no work for that job. Missing selection,
+failed verification, failed jobs, and cancelled jobs fail the gate. A docs-only
+change can therefore pass without building unrelated applications. Do not add
+workflow-level path filters that prevent this required status from being reported.
+
+The active `required-ci` repository ruleset requires the `required` status from
+GitHub Actions and an up-to-date branch before merge. It supplements the existing
+`main` ruleset without replacing its security, coverage, or review rules.
+The workflow cancels superseded PR runs, but never cancels `main` runs.
+
+### Inputs and selection regression checks
+
+Nx 24 selects tasks using inputs and consumed dependency outputs; `dependsOn`
+alone only orders tasks. Browser and HTTP E2E targets declare
+`{ "dependentTasksOutputFiles": "**/*", "transitive": true }` because they run
+against compiled applications, including their JavaScript, CSS, assets and
+metadata. `transitive` follows the complete build chain, such as website tests
+→ gateway → API and Astro site. It is not a default required on every target.
+The API and gateway compiled-artifact tests also consume these outputs, including
+`.mjs`, `package.json` and source maps. Global styles and theme changes therefore
+select website and Angular E2E, and changes to the gateway/API select the
+website tests that actually serve through that gateway.
+
+Shared tooling, dependency manifests, lockfile, TypeScript configuration, and CI
+workflow changes are explicit shared inputs. The deployment validation target
+also declares infrastructure definitions and deployment-tool inputs. Its regression tests query
+Nx itself to check selection for shared styles, API/gateway changes, deployment
+configuration, and docs-only changes. They also verify that Angular-only changes
+do not select the gateway production image.
+
+```sh
+pnpm nx run web-gateway:deployment-check
+pnpm nx show projects --affected -t e2e --files=styles.base.css --json
+pnpm nx run web-gateway:container-check
+# On development hosts with Podman instead of Docker:
+CONTAINER_ENGINE=podman pnpm nx run web-gateway:container-check
+```
+
+### Release selection
+
+Keep release path filters aligned with the runtime dependency graph when adding
+a mount, worker, library or executable. Filtering selects whether to build; the
+container build still includes the complete compiled runtime. Do not use
+`affected` inside a fresh image build to omit required dependencies.
+
+## Infrastructure changes and release verification
+
+Review infrastructure plans separately from application releases. Installing an
+SDK or merging code does not authorize applying a plan or enabling telemetry.
+Keep environment-specific selections and credentials in operator-controlled
+configuration, outside the public documentation.
+
+After a release passes its health checks, verify the four public origins.
+
+```sh
+node tools/deployment/smoke.mjs https://stack.visomi.dev https://auth-stack.visomi.dev https://app-stack.visomi.dev https://vault-stack.visomi.dev
+```
+
+The smoke check covers localized Angular documents and assets at each host root
+and 301 redirects from legacy `/app/{en,es}/…` links with their queries intact.
+On the site host, legacy links redirect to the configured origin that owns the
+old path.
+
+The smoke check uses only public requests. Avoid publishing raw HTTP logs,
+headers, exceptions, traces or credentials when diagnosing a deployment.
+
+## Host and authentication configuration
+
+The gateway requires these exact HTTPS origins in production.
+
+| Environment variable | Production origin                |
+| -------------------- | -------------------------------- |
+| `SITE_ORIGIN`        | `https://stack.visomi.dev`       |
+| `AUTH_ORIGIN`        | `https://auth-stack.visomi.dev`  |
+| `APP_ORIGIN`         | `https://app-stack.visomi.dev`   |
+| `VAULT_ORIGIN`       | `https://vault-stack.visomi.dev` |
+
+The Railway definition lists all four custom domains on the gateway and their
+hostnames in `NG_ALLOWED_HOSTS`. An operator must provision and verify the
+corresponding DNS records. The gateway derives the relying-party IDs from the
+auth and vault origins. Railway declares the same values as `AUTH_RP_ID`
+(`auth-stack.visomi.dev`) and `VAULT_RP_ID` (`vault-stack.visomi.dev`).
+Account sign-in, passkey enrollment and step-up run on auth. Vault passkeys run
+on vault and can evaluate PRF to open local custody. An existing vault needs
+re-enrollment on the vault host through pairing. Local custody and recovery
+copies are bound to the original origin.
+
+Provision a private PostgreSQL service and supply its connection through
+`DATABASE_URL`. Supply a random `SESSION_SECRET` of at least 32 bytes. Auth
+creates one server session. The app and vault hosts redeem single-use,
+60-second handoffs bound to a browser proof and destination. Their distinct
+host-only `__Host-` cookies share the same server revocation state.
+`/healthz` is the gateway health probe.
+
+The Railway profile and environment example select `AUTH_TRUST_PROXY=1-hop`.
+That policy requires one sanitizing HTTP ingress, restricted private-network
+callers, and no raw TCP exposure of the Node port. The nearest forwarded
+address is trusted. Verified comma-separated proxy addresses or ranges are also
+supported. For HTTPS SSR on each Angular host, requests must carry one matching
+`Host`, `X-Forwarded-Host` and HTTPS `X-Forwarded-Proto`. The gateway rejects
+unknown hosts and foreign browser origins.
+
+The three Angular surfaces use isolated, nonce-based CSP. App and vault allow
+only their own origin, and only vault allows WebAssembly compilation. If Google
+sign-in is configured, its sources are confined to auth. The site keeps its
+separate Astro policy. See [Public and vault origins](architecture.md#public-and-vault-origins).
+
+The official Angular Node adapter creates a separate Web Request. Network
+identity headers, including `Forwarded`, `X-Forwarded-For` and the listed
+provider IP/geo headers, are removed only from that rendering copy. Express
+retains its original headers, raw headers and socket for sessions and rate
+limits. Cookies, method/body, cancellation and request-scoped authentication
+context are preserved. SSR engines are scoped to each composed application and
+rendered responses are not cached, including when a parent owns Helmet.
+
+Run the checked-in migrations as a release step before enabling the database-backed
+service. Railway's gateway pre-deploy command runs `migrate.mjs` with the history
+bundled in the production image. Local Compose uses the `database-init` service. See the
+[API guide](../apps/web/api/README.md) and
+[database initialization](development.md#container-database-initialization).
+Email verification uses SMTP through the worker when `QUEUE_REDIS_URL` is set. See [background jobs](background-jobs.md).
+
+The Cloud RLS migration uses PostgreSQL 16 or later. Run it with the gateway's
+database login, which must own the persistence tables and be able to grant
+`USAGE` on the `public` schema. A superuser or a login with `CREATEROLE` can
+create `visomi_cloud_example_records` when it is absent. If the migration login
+cannot create the role or administer an existing one, have a database administrator
+provision the restricted role and grant that login membership with
+`SET TRUE, INHERIT FALSE`. The migration owns the table grants and policies.
+
+### Rolling out the host split
+
+1. Before shipping the new gateway image, provision the DNS records and Railway
+   domains. Set `SITE_ORIGIN`, `AUTH_ORIGIN`, `APP_ORIGIN`, `VAULT_ORIGIN`,
+   `AUTH_RP_ID`, `VAULT_RP_ID` and `NG_ALLOWED_HOSTS` as above. Change the Railway
+   health check from `/api/` to `/healthz`. If production is missing any of the
+   four origins, the gateway refuses to start and the deployment fails its health check.
+
+   In the Google Cloud OAuth client used by `GOOGLE_AUTH_CLIENT_ID`, add
+   `https://auth-stack.visomi.dev` (`AUTH_ORIGIN`) to the authorized JavaScript
+   origins. Google sign-in is served only on the auth host. If the origin is
+   missing, the Google option fails and Google Identity Services returns a 403
+   for the sign-in button with the message "The given origin is not allowed for
+   the given client ID".
+
+   A plain Railway redeploy reuses the existing deployment's service settings,
+   including the old `/api/` health check. After changing the health check,
+   deploy the commit again from source with `railway redeploy --commit <sha>`
+   or a new push.
+
+2. Sign-in passkeys registered for the old RP ID stop working after the cutover.
+   Sign in with Google if available, or with a password and an email code. If
+   TOTP is enabled, password sign-in requires an authenticator or backup code
+   instead of the email code. Then add a passkey on the auth host. If needed,
+   use account recovery with an emailed code and any required second factor to
+   enroll a replacement passkey.
+3. Everyone signs in again. The split hosts use new host-only cookie names, so
+   the old `__Host-visomi.sid` cookie cannot restore a session after the move.
+4. Re-enroll existing vaults on the vault host by pairing with a device that can
+   already approve on the vault host.
+
+## Vault recovery rollout
+
+Apply the generated `vault_recovery_copies` migration before deploying the
+gateway that serves 12-word recovery. The migration adds a table, a scoped
+foreign key, a size check, and cleanup triggers. Old gateways can keep writing
+membership on the expanded schema, and their revocations and vault deletions
+still remove copies. Old gateways reject enrollment requests containing
+`recoveryCopy`. Clients confirm a backup only after verifying the committed
+approval and finding the stored copy in the roster. A tab still running the old
+client may need a reload once the new roster includes recovery-copy availability.
+
+The words stay on the vault origin. Recent authentication happens on the auth
+host and returns through the allowlisted continuation. A vault without a copy
+can still unlock with existing local custody and can save its first words after
+unlocking. This release removes TXT recovery. Provider database backups and WAL
+can retain deleted copies until their retention windows expire.
+
+## Full data reset
+
+The wipe inventory includes `vault_recovery_copies`.
+
+**Irreversible. Owner only.** Schedule downtime and stop the gateway, workers,
+deploy and migration jobs, and any other writers before applying the reset.
+Run the two reset bundles (`reset-all-data.mjs` and `schema.cjs`) as a one-off
+operator command from `/app` in the gateway container. Set `NODE_ENV=production`
+and supply the gateway's resolved `DATABASE_URL`, `REALTIME_REDIS_URL`,
+`PRIVATE_S3_ENDPOINT`, `PRIVATE_S3_BUCKET`, `PRIVATE_S3_ACCESS_KEY`, and
+`PRIVATE_S3_SECRET_KEY` through the environment.
+
+```sh
+node reset-all-data.mjs
+node reset-all-data.mjs --apply --confirm 'EXACT TOKEN FROM DRY RUN'
+```
+
+Review the table and row counts, Redis host, database and key count, and backup
+bucket and object count before applying. The token binds the PostgreSQL and Redis
+hosts and databases and the bucket name. Add `--skip-bucket` to both commands
+to leave object storage untouched and omit its settings from the reset.
+
+The script checks the database inventory against the Drizzle schema and refuses
+unexpected or missing tables and out-of-scope cascades. It truncates the wipe
+list and restarts identities in one transaction, preserving the schema,
+`drizzle.__drizzle_migrations`, and `public.blog_posts`. It synchronously clears
+the app's Redis database and deletes bucket objects under `vault-backups/` when
+bucket handling is enabled. Users, including administrators, must register again.
+The three stores commit separately. If a later stage fails, keep writers stopped,
+address the failure, and repeat the dry run and confirmed apply.
+
+## Observability
+
+The owning executable initializes its allowlisted JSON logger and OpenTelemetry
+providers. Span export starts when the private receiver configuration is complete.
+Metric readers require an explicit owner and are independent of span export.
+OpenTelemetry is not a database or telemetry query backend.
+
+Platform-managed logs and tracing have independent capture policies. Application
+filtering cannot sanitize separately generated platform telemetry. Do not enable
+capture of raw request paths or untrusted client context outside the application's
+approved allowlist.
+
+### Collector configuration
+
+Application spans can be exported to an authenticated OTLP/HTTP receiver. Keep
+receiver endpoints, credentials, storage settings and administrative access in
+private environment configuration. Provision and verify a receiver before
+enabling export; do not expose collector or administration endpoints publicly.
+Choose retention, capacity and persistence deliberately. TTL-based cleanup is
+not an instantaneous disk-erasure guarantee.
+
+The runtime uses provider-independent OTLP settings:
+
+```text
+OTEL_EXPORTER_OTLP_ENDPOINT=<private-receiver-base-url>
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+OTEL_EXPORTER_OTLP_HEADERS=<receiver-authentication-header>
+OTEL_METRICS_EXPORTER=none
+OTEL_LOGS_EXPORTER=none
+```
+
+The three receiver settings activate application trace export together. With
+all three absent or empty, the executable runs without a span exporter.
+Partial or invalid settings fail startup with `observability_configuration_invalid`.
+Use the existing private Jaeger service address under `railway.internal` or a
+loopback address for local verification. The header must supply a single
+`authorization` value using Basic or Bearer credentials, with spaces encoded
+as `%20`. Trace-specific header overrides are unsupported. This exporter
+does not enable Railway edge tracing or automatic resource attribution.
+
+The exporter retains its bounded 512-span queue, batches of at most 128,
+one-second schedule, 500 ms transport timeout and existing shutdown deadline.
+Receiver failures do not block HTTP requests. An unsuccessful final flush can
+still make shutdown exit unsuccessfully; export is best effort, not durable
+application delivery. Explicit test exporters retain precedence.
+
+The HTTP/job capture policy permits only the following fields. Browser errors use
+the separate explicit allowlist under [Browser error reporting](#browser-error-reporting):
+
+- Span names `http.request` and `job.execute`, random trace/span IDs, timing,
+  kind and status code; no status messages, events, links or baggage.
+- Attributes `operation`, controlled `outcome`, and validated numeric
+  `http.response.status_code` for HTTP completions. Auth and vault operations use
+  [the reviewed operation table](../libs/web/backend/shared/src/lib/observability/lib/http-operations.ts),
+  matched through static Express route contracts before auth and request validation.
+  Operation outcomes are `success` for completed responses below HTTP 400,
+  `rejected` for completed 4xx responses, `cancelled` for client disconnects
+  before the response finishes, and `error` for 5xx, server-side failures after
+  headers are sent, or forced shutdowns. All HTTP request spans use `cancelled`
+  for client disconnects and keep the name `http.request`.
+- Resource fields from the existing service, version and environment allowlists,
+  and the fixed `visomi-stack.operational` instrumentation scope.
+
+Jaeger's Badger compatibility conversion may display the numeric HTTP status as
+`http.status_code`; the application export uses `http.response.status_code`.
+
+Client request IDs, `traceparent`, `tracestate`, baggage, and arbitrary resource
+environment variables are ignored. Bodies, credentials, customer identifiers,
+paths, queries, IPs, user agents and original exceptions are never exported.
+
+### Verify locally
+
+The container check starts the real pinned Jaeger image and the compiled gateway
+with synthetic private markers. It checks receiver authentication, stored OTLP
+attributes/resources/events/links, fresh IDs, shutdown flush, receiver outages,
+persistence after restart and the configured TTL. It does not wait 48 hours to
+test expiry. Run it through Nx, alongside the existing wire-level exporter tests:
+
+```sh
+pnpm nx run web-gateway:jaeger-check
+CONTAINER_ENGINE=podman pnpm nx run web-gateway:jaeger-check
+pnpm nx run web-backend-shared:test
+```
+
+Use the approved private access path from an authorized workstation to inspect
+stored spans. Use application-generated trace IDs from allowlisted operational
+logs. Do not publish collector access details, raw captures or credentials.
+
+### Auth and vault health report
+
+The auth and app surfaces send allowed events through their same-origin browser telemetry
+intake with automatic reporting consent. A timing starts and ends under the same
+grant. GPC or DNT disables capture. Intake uses the existing signed report token,
+origin, payload-size and rate checks and rejects extra fields or unapproved values.
+Each accepted event starts a fresh trace. Browser measurements use `duration_ms`
+in whole milliseconds, capped at one hour.
+
+| Span                   | Allowed attributes                                                                                                                                                                                               |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frontend.flow`        | `flow` is `signup`, `email_verify`, `signin_passkey`, `signin_password`, `signin_google`, `recovery`, `vault_pairing` or `vault_unlock`. `outcome` is `success`, `cancelled` or `error`. Includes `duration_ms`. |
+| `frontend.vault.phase` | `phase`, `outcome` and `duration_ms`. Optional `temperature` is `warm` or `cold` where prepared state is known. Optional `prf_outputs` is `none`, `first` or `both`, only for `webauthn_result`.                 |
+| `auth.session.lost`    | No custom span attributes. A consent-gated boolean in tab storage remembers authenticated state across reloads. Sign-in arrival consumes it, and explicit logout clears it.                                      |
+
+Signup succeeds when account creation returns. Email verification is a separate
+flow. Password and Google sign-in include a verification challenge when required.
+Google timing starts when its SDK returns a credential. Passkey autofill timing
+starts after selection. Recovery completes when full access is restored or a
+password reset is committed. Vault pairing succeeds on the recipient after key
+installation. Vault unlock completes after the selected local open and its
+required checks. Browser delivery is best effort during page exits and browser
+dialogs that close without an SDK callback produce no event.
+
+The vault host does not mount browser telemetry. Historical vault phase events
+may still appear in reports built from events recorded before the host split.
+
+From an authorized workstation, create an OpenSSH alias for the private Jaeger
+service and keep a loopback-only tunnel running. The Railway CLI supports alias
+generation and OpenSSH supports forwarding to the service's loopback listener.
+[Railway SSH forwarding documentation](https://docs.railway.com/cli/ssh#forward-a-port-with-ssh--l)
+
+```sh
+railway ssh config --service jaeger --environment production --alias visomi-jaeger
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:16686:127.0.0.1:16686 visomi-jaeger
+```
+
+In a second terminal, run the report from the repository:
+
+```sh
+JAEGER_QUERY_URL=http://127.0.0.1:16686 pnpm telemetry:report --since 24h
+```
+
+The checked-in query listener relies on private network access. The collector's
+htpasswd applies to OTLP ingestion. If the query URL goes through a Basic-auth
+proxy, supply its settings in `JAEGER_QUERY_USERNAME` and
+`JAEGER_QUERY_PASSWORD` using the operator's environment. A scheduled command
+can use the same report with an authorized tunnel or a private in-network query
+URL. The local smoke check verifies the query API with synthetic traces.
+
+The report queries the Jaeger v3 HTTP API and counts stored gateway spans within the requested window, up to the
+48-hour retention. It lists counts, failure rates, cancellations, public page
+misses, and nearest-rank p50/p95 durations. Failure groups include the operation
+or activity name, category, count, and an example trace ID. Server rejections and
+errors and browser errors count as failures. Public page misses appear in the
+**Not found** column and are excluded from the failure rate. Cancellations appear
+separately and remain in the denominator. Session loss is an error signal without a duration. Missing rows
+mean no matching stored events in the window. For an individual trace, open the
+Jaeger UI through the same tunnel and search `http.request`, `frontend.flow`,
+`frontend.vault.phase`, or `auth.session.lost` under `web-gateway`. Filter using
+`operation`, `flow` or `phase` as applicable.
+
+The authenticated app also offers a bounded dashboard and an instrumentation
+example. See [owner observability setup](observability-dashboard.md).
+
+### Disable export
+
+In an authorized operational change, remove the three receiver settings together
+to disable export, then verify application readiness. An earlier executable may
+also require its retired tracing toggle when rolling back. Review any IaC plan
+separately, including proposed variable deletions. Retain Jaeger storage for its
+configured retention interval.
+
+The worker uses the same private OTLP configuration as the gateway. See
+[background jobs](background-jobs.md) for draining, concurrency, and Redis settings.
+
+References: [Jaeger storage](https://www.jaegertracing.io/docs/2.22/storage/badger/),
+[Collector Docker images](https://opentelemetry.io/docs/collector/install/docker/),
+and [BullMQ production guidance](https://docs.bullmq.io/guide/going-to-production).
+
+### Browser error reporting
+
+The gateway and standalone Angular executable mount the browser error and
+performance intake by default on the surfaces that enable telemetry. Intake uses each surface’s configured origin.
+For the independent Angular executable, set `BROWSER_TELEMETRY_ORIGIN` to its
+public origin. Automatic client capture and delivery require an active browser
+opt-in. The privacy dialog lets a visitor send one selected sanitized report
+while automatic sharing is off. Accepted reports use the same bounded server
+export to the authenticated private OTLP receiver when it is configured.
+Platform-managed telemetry must independently satisfy the capture policy.
+
+The independent Angular Node executable owns its telemetry runtime and closes
+it on SIGTERM/SIGINT.
+`APP_VERSION` optionally supplies a bounded numeric service version; otherwise the
+service version is `unknown`. Only the Node composition and executable can import backend telemetry;
+Angular browser code uses the portable TypeScript capture library.
+
+The gateway mounts the Angular composition with its existing telemetry runtime;
+Angular does not initialize or close a second SDK. One browser intake accepts
+both `web-app` and `web-site`, with separate asset allowlists and release
+fingerprints. An asset from the other application is rejected. The gateway owns
+the permit/correlation signing key, rate-limit store and shutdown for both.
+
+Angular uses `provideBrowserGlobalErrorListeners()` and a custom `ErrorHandler`
+that delegates to the `BrowserTelemetry` service. The browser entrypoint creates
+one reporter, supplies it through dependency injection, and reuses it if bootstrap
+fails. The same error object shares its pending report across those paths; shutdown
+waits for that report. The service stops the reporter when Angular is destroyed.
+No reporter is supplied during SSR. Raw diagnostics are printed only in browser
+development builds; production browser reporting and SSR logs stay filtered.
+
+Angular forwards both global errors and unhandled rejection reasons to the same
+handler, so both use `unhandled_exception`; Astro's own listeners distinguish
+`unhandled_rejection`. Source positions come from approved asset frames in the
+error's stack, inspected locally without exporting the stack. Angular's native
+handler does not forward the original `ErrorEvent` source fields when it already
+has an error object. Expected and handled HTTP responses do not produce client reports. The intake
+retains validation of the existing report and signed correlation contracts.
+
+The browser POSTs individual reports to `/telemetry/errors`; it never receives
+collector credentials. `/telemetry/config` supplies a short-lived reporting permit
+and a public build asset allowlist with `Cache-Control: no-store`. POSTs require the
+configured Origin, JSON content, a valid HMAC-signed permit and at most 2 KiB of
+uncompressed input. Extra fields and arbitrary values are rejected with fixed
+error codes. The process has a shared budget of 120 intake requests per minute,
+including configuration reads; this deliberately avoids retaining IPs or browser
+identifiers. Performance uses a separate fixed budget. Exhaustion drops telemetry
+while normal application routes continue. The limiter reuses the installed
+`express-rate-limit` memory store with fixed error/configuration and performance
+keys; the owning executable closes that store during shutdown. This public
+reporting endpoint is not proof of a human user or trustworthy error.
+
+The approved `frontend.error` span has only:
+
+- `operation=frontend.error`, `outcome=client_error` and the existing three resource fields.
+- `frontend.application`: `web-site` or `web-app`.
+- `frontend.error.code`: `unhandled_exception`, `unhandled_rejection`, `request_failed` or `startup_failed`.
+- `frontend.error.kind`: `Error`, `TypeError`, `RangeError`, `ReferenceError`, `SyntaxError` or `unknown`.
+- `frontend.screen`: `home`, `ui` or `unknown`; no raw route or history.
+- An optional verified `code.asset` build fingerprint, `code.line` and `code.column`.
+- `frontend.release`: the current approved asset-set fingerprint when a code location
+  was verified, otherwise `unknown`. It is not a client-provided release value.
+
+No raw error object, message, stack, URL, query, body, credential, cookie, IP,
+user agent, customer identifier, baggage, event or exception is exported. Source
+positions are accepted only when the asset exists in the executable's immutable
+build and the position is inside that file. Third-party scripts and stale assets
+produce unlocated reports rather than unverified code references. There is no
+session replay, interaction tracking, persistent browser ID or external RUM SDK.
+
+For explicitly observed API failures, `x-telemetry-context` carries a server-issued
+HMAC-signed reference to that request's random trace/span IDs. The intake verifies
+its signature, purpose and five-minute expiry before linking a browser error to
+that backend trace. Invalid references are discarded and the browser error starts
+a fresh root trace. Incoming `traceparent` remains ignored. Signing keys are random
+and process-local: restarting or crossing replicas invalidates old references and
+permits. Such reports may be dropped until the next permit refresh; there is no
+shared key store or cross-replica delivery guarantee.
+
+Angular and Astro production builds emit hidden source maps. The gateway and
+Angular Node executable reject direct and percent-encoded `.map` requests before
+static/SSR handling. Keep the matching build artifact privately while debugging;
+rebuilding different source is not equivalent. Jaeger stores only code fingerprints
+and positions, not the source maps or source contents. To resolve a location locally:
+
+```sh
+node tools/deployment/resolve-browser-error.mjs \
+  --directory dist/apps/web/site/client \
+  --asset <code.asset> --line <code.line> --column <code.column>
+```
+
+For Angular use `dist/apps/web/app/browser`. The command uses Node's built-in
+source-map reader and prints the original source path and line/column. It does not
+upload source maps or print source content. Keep source maps available only to
+operators with access to the private build artifact; review source paths before
+sharing resolved locations.
+
+Verification includes portable reporter tests, Angular adapter tests, real browser
+requests accepted by each executable and zero automatic requests without consent, denial of source-map HTTP access, intake
+privacy/authentication/abuse tests, and the pinned Jaeger integration check. The
+latter stores and inspects an accepted browser error linked to its backend request,
+then also checks restart persistence and collector outages. Initial failures before
+the reporting script starts and telemetry delivery after leaving a page remain
+best effort. Error grouping and a dedicated error-tracking dashboard are outside
+this initial implementation.
+
+### Browser performance reporting
+
+Astro and Angular share the same revocable browser choice for automatic error
+and performance reporting. GPC and DNT take precedence. The performance module
+loads only on a document that started with a valid grant, so accepting on an
+open page does not read that page's buffered measurements. Revocation disconnects
+the observers, clears their pending aggregates and prevents further sends.
+Server diagnostics and export follow their own configuration. SSR does not
+initialize browser observers.
+
+Capture uses the pinned navigation timing instrument and disconnectable browser
+performance observers. A synchronous allowlist
+copies approved numbers before creating SDK records. Only CLS, FCP, INP, LCP,
+TTFB, DOM interactive, DOM content loaded, load completion, and Angular route
+transition durations are transmitted.
+No URLs, query strings, metric IDs, client timestamps, DOM targets, attribution,
+interaction history, exception details, or arbitrary SDK records are sent.
+Timings are milliseconds, rounded to two decimals and capped at 300,000; CLS is
+dimensionless, rounded to four decimals and capped at 10. All values must be finite
+and nonnegative. Measurements use the document's initial screen category, including
+route transition reports; no source/destination screen history is exported.
+
+Angular observes its Router only after performance opt-in, measuring elapsed time
+from `NavigationStart` to completion, cancellation or failure. Fixed metric names
+`route_completed`, `route_cancelled` and `route_failed` encode the result, with
+milliseconds as the only value. Initial navigation and skipped navigations are
+excluded. Superseded/redirected attempts finish as cancellations; a new attempt is
+measured separately. Only the current operation's numeric ID and start time are
+held locally for matching; IDs, URLs, route names, parameters, fragments, router
+snapshots, cancellation reasons and exceptions are never passed to the SDK or sent.
+The adapter unsubscribes when Angular is destroyed and does not run on SSR. Timing
+covers router guards, resolvers, loading and activation, not final browser paint.
+
+The browser sends strict reports to `/telemetry/performance`, using the same
+origin, permit, payload limit and credential/referrer omission as errors. Reports
+contain only the fixed application, fixed screen and up to eleven unique named
+measurements. The server independently rejects unknown fields, applications,
+categories, duplicates and out-of-range values. Route measurements are accepted only
+for Angular. Client trace context is not adopted.
+A separate 12-attempt browser budget leaves the error budget intact. The server
+also uses a separate fixed 120-request performance budget per minute, preserving
+the existing 120-request error/configuration budget. Permit refresh, replica
+limitations, no-retry behavior and best-effort unload delivery also apply to performance.
+
+The approved `frontend.performance` span contains `operation=frontend.performance`,
+`outcome=success`, `frontend.application`, `frontend.screen`, and numeric
+`frontend.performance.<name>` attributes for the eleven fixed names `cls`, `fcp`,
+`inp`, `lcp`, `ttfb`, `dom_interactive`, `dom_content_loaded`, `load`,
+`route_completed`, `route_cancelled`, and `route_failed`. Its random
+IDs are server-generated; its span duration measures ingestion, not browser work.
+The numeric attributes hold the actual browser measurements. These spans use the
+existing authenticated private OTLP tracing export and existing resource allowlist.
+The server also records same-named histograms (`ms`, or `1` for CLS) with only
+application and screen attributes for configured metric readers. No external
+metric exporter or browser-facing collector is enabled.
+
+FCP/TTFB/navigation measurements can arrive after load; INP needs an interaction,
+and final Web Vitals may arrive on visibility change. Browser support varies.
+The reporter stops SDK emission on destruction; underlying Web Vitals listeners
+may remain installed due to the upstream library's lifecycle limits. Error capture
+continues to use the existing custom path. See the
+[browser library](../libs/web/shared/observability/README.md#browser-performance)
+for the capture and lifecycle policy.
