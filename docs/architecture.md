@@ -125,12 +125,12 @@ Compose runs the database initializer before starting the gateway.
 
 ## Public and vault origins
 
-| Surface | Production host          | Gateway routes                                                                          |
-| ------- | ------------------------ | --------------------------------------------------------------------------------------- |
-| Site    | `stack.visomi.dev`       | Astro pages, site assets and site endpoints                                             |
-| Auth    | `auth-stack.visomi.dev`  | Sign-in, sign-up, recovery, account passkey ceremonies, step-up and handoff issuance    |
-| App     | `app-stack.visomi.dev`   | Account, security, devices, sessions, observability, Cloud Example and handoff exchange |
-| Vault   | `vault-stack.visomi.dev` | Vault Example, vault passkey ceremonies, Socket.IO and handoff exchange                 |
+| Surface | Production host               | Gateway routes                                                                          |
+| ------- | ----------------------------- | --------------------------------------------------------------------------------------- |
+| Site    | `void-layer.visomi.dev`       | Astro pages, site endpoints, site assets and the game at `/play/`                       |
+| Auth    | `auth-void-layer.visomi.dev`  | Sign-in, sign-up, recovery, account passkey ceremonies, step-up and handoff issuance    |
+| App     | `app-void-layer.visomi.dev`   | Account, security, devices, sessions, observability, Cloud Example and handoff exchange |
+| Vault   | `vault-void-layer.visomi.dev` | Vault Example, vault passkey ceremonies, Socket.IO and handoff exchange                 |
 
 The gateway matches the exact configured host and rejects foreign request origins.
 Auth, app and vault start their CSP at `default-src 'none'` and nonce their SSR
@@ -153,8 +153,8 @@ proof. Each host has its own host-only, HttpOnly cookie and signing key. HTTPS
 uses the `__Host-` prefix, `Path=/` and `SameSite=Lax`. The three cookies resolve
 to one session, so logout and revocation take effect across the surfaces.
 
-Account passkeys use RP ID `auth-stack.visomi.dev`. Vault unlock passkeys use
-`vault-stack.visomi.dev`. Each credential carries its purpose and RP ID.
+Account passkeys use RP ID `auth-void-layer.visomi.dev`. Vault unlock passkeys use
+`vault-void-layer.visomi.dev`. Each credential carries its purpose and RP ID.
 Vault unlock uses the local PRF result to wrap custody. The server validates the
 WebAuthn assertion and receives no PRF result, PIN or clear vault key.
 Vault data requests have a separate per-address rate limit from authentication.

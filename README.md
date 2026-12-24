@@ -59,6 +59,12 @@ If ports are occupied, export `DEV_PORT_BASE` with the start of a free block.
 See [checkout ports](docs/development.md#checkout-ports) for the accepted values.
 `NODE_ENV` selects a controlled telemetry environment
 label; logs are local JSON and no trace or metric exporter is configured by default.
+Run `pnpm nx serve web-game` and open `http://127.0.0.1:<game-port>/play/` for
+the standalone Pixora placeholder. Find the port with `pnpm ports`. The gateway
+serves the built game at `http://site.stack.localhost:<gateway-port>/play/`.
+See [game development](docs/development.md#game-development) for the path layout
+and browser test command.
+
 Authentication requires PostgreSQL and explicit configuration; without it, auth routes
 return 503 while the public site remains available. Set
 `QUEUE_REDIS_URL` to enable [queued mail](docs/background-jobs.md) and

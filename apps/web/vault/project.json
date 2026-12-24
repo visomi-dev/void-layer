@@ -31,13 +31,13 @@
           "allowedHosts": [
             "localhost",
             "127.0.0.1",
-            "stack.visomi.dev",
+            "void-layer.visomi.dev",
             "app.stack.localhost",
             "auth.stack.localhost",
             "vault.stack.localhost",
-            "app-stack.visomi.dev",
-            "auth-stack.visomi.dev",
-            "vault-stack.visomi.dev"
+            "app-void-layer.visomi.dev",
+            "auth-void-layer.visomi.dev",
+            "vault-void-layer.visomi.dev"
           ]
         },
         "baseHref": "/",

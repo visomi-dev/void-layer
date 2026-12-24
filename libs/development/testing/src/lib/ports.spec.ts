@@ -32,7 +32,7 @@ describe('checkout ports', () => {
 
     expect(resolved).toMatchObject({
       base: 31000,
-      ports: { dev: 31000, postgres: 31007, e2eAuth: 31013, browser: 31017 },
+      ports: { dev: 31000, postgres: 31007, e2eAuth: 31013, browser: 31017, game: 31019, e2eGame: 31020 },
       composeProject: resolvePorts(checkoutRoot, 'legacy').composeProject,
     });
     expect(new Set(Object.values(resolved.ports)).size).toBe(Object.keys(resolved.ports).length);
@@ -55,6 +55,8 @@ describe('checkout ports', () => {
       e2eGateway: 3317,
       e2eSite: 3320,
       browser: 9300,
+      game: 4300,
+      e2eGame: 4301,
     });
   });
 

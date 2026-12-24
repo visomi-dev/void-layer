@@ -1,6 +1,6 @@
 # Production path guard
 
-This Cloudflare Worker runs on `stack.visomi.dev/*` before the application
+This Cloudflare Worker runs on `void-layer.visomi.dev/*` before the application
 origin. An upstream proxy can return 502 for malformed percent escapes before the
 gateway receives the request. The Worker returns a fixed, uncached 400 response
 for invalid path encoding, including invalid UTF-8.
@@ -70,11 +70,11 @@ The current `cf` route configuration does not expose that quota setting, and
 `cf deploy` recreates the route with fail-open disabled. After every deployment,
 use the [Worker Routes API](https://developers.cloudflare.com/api/resources/workers/subresources/routes/)
 to list routes in the zone selected by `CLOUDFLARE_ZONE_ID`, find the current ID for
-`stack.visomi.dev/*`, and update that route with this body:
+`void-layer.visomi.dev/*`, and update that route with this body:
 
 ```json
 {
-  "pattern": "stack.visomi.dev/*",
+  "pattern": "void-layer.visomi.dev/*",
   "script": "stack-malformed-path-guard",
   "request_limit_fail_open": true
 }
@@ -85,7 +85,7 @@ required post-deployment step while the CLI lacks support; the route ID changes
 on redeployment. No account upgrade or change to Cloudflare's DDoS protection is
 required.
 
-To roll back the filter, remove only the `stack.visomi.dev/*` Worker route in
+To roll back the filter, remove only the `void-layer.visomi.dev/*` Worker route in
 Cloudflare. Keep DNS and the application origin unchanged.
 
 References: [Cloudflare CLI](https://developers.cloudflare.com/cf/get-started/first-worker/),

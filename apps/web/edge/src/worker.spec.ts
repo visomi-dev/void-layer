@@ -11,7 +11,7 @@ describe('edge path validation', () => {
       const forward = vi.fn();
 
       vi.stubGlobal('fetch', forward);
-      const response = await worker.fetch(new Request(`https://stack.visomi.dev/api/${suffix}`));
+      const response = await worker.fetch(new Request(`https://void-layer.visomi.dev/api/${suffix}`));
       const body = await response.json();
 
       expect(response.status).toBe(400);
@@ -29,7 +29,7 @@ describe('edge path validation', () => {
         headers: { 'content-security-policy': "script-src 'self' 'nonce-synthetic'", 'cache-control': 'no-store' },
       });
       const forward = vi.fn().mockResolvedValue(origin);
-      const request = new Request(`https://stack.visomi.dev/api/${suffix}`, {
+      const request = new Request(`https://void-layer.visomi.dev/api/${suffix}`, {
         method: 'POST',
         headers: { 'x-synthetic-header': 'SYNTHETIC_HEADER' },
         body: 'SYNTHETIC_BODY',
@@ -53,6 +53,6 @@ describe('edge path validation', () => {
 
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(failure));
 
-    await expect(worker.fetch(new Request('https://stack.visomi.dev/api/'))).rejects.toBe(failure);
+    await expect(worker.fetch(new Request('https://void-layer.visomi.dev/api/'))).rejects.toBe(failure);
   });
 });

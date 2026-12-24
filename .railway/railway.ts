@@ -23,6 +23,7 @@ export const watchPatterns = [
   '/apps/web/realtime/**',
   '/apps/web/api/**',
   '/apps/web/site/**',
+  '/apps/web/game/**',
   '/apps/web/app/**',
   '/apps/web/auth/**',
   '/apps/web/vault/**',
@@ -101,15 +102,16 @@ export default defineRailway(() => {
     },
   });
   const gateway = service('web-gateway', {
-    source: github('visomi-dev/visomi-stack', { branch: 'main', commitSha: null, checkSuites: true }),
+    source: github('visomi-dev/void-layer', { branch: 'main', commitSha: null, checkSuites: true }),
     root: '/',
     // Native edge tracing retains raw paths and client trace IDs independently of the application.
     tracing: { enabled: false, autoInstrumentation: false },
     domains: [
-      { domain: 'stack.visomi.dev', port: 8080 },
-      { domain: 'auth-stack.visomi.dev', port: 8080 },
-      { domain: 'app-stack.visomi.dev', port: 8080 },
-      { domain: 'vault-stack.visomi.dev', port: 8080 },
+      { domain: 'void-layer.visomi.dev', port: 8080 },
+      { domain: 'auth-void-layer.visomi.dev', port: 8080 },
+      // App and vault hosts are interim pending docs/architecture/adr/origin-layout.md.
+      { domain: 'app-void-layer.visomi.dev', port: 8080 },
+      { domain: 'vault-void-layer.visomi.dev', port: 8080 },
     ],
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile', watchPatterns },
     deploy: {
@@ -129,13 +131,14 @@ export default defineRailway(() => {
       PORT: '8080',
       NODE_ENV: 'production',
       DATABASE_URL: appDatabase.env.DATABASE_URL,
-      SITE_ORIGIN: 'https://stack.visomi.dev',
-      AUTH_ORIGIN: 'https://auth-stack.visomi.dev',
-      APP_ORIGIN: 'https://app-stack.visomi.dev',
-      VAULT_ORIGIN: 'https://vault-stack.visomi.dev',
-      AUTH_RP_ID: 'auth-stack.visomi.dev',
-      VAULT_RP_ID: 'vault-stack.visomi.dev',
-      NG_ALLOWED_HOSTS: 'stack.visomi.dev,auth-stack.visomi.dev,app-stack.visomi.dev,vault-stack.visomi.dev',
+      SITE_ORIGIN: 'https://void-layer.visomi.dev',
+      AUTH_ORIGIN: 'https://auth-void-layer.visomi.dev',
+      APP_ORIGIN: 'https://app-void-layer.visomi.dev',
+      VAULT_ORIGIN: 'https://vault-void-layer.visomi.dev',
+      AUTH_RP_ID: 'auth-void-layer.visomi.dev',
+      VAULT_RP_ID: 'vault-void-layer.visomi.dev',
+      NG_ALLOWED_HOSTS:
+        'void-layer.visomi.dev,auth-void-layer.visomi.dev,app-void-layer.visomi.dev,vault-void-layer.visomi.dev',
       SESSION_SECRET: preserve(),
       GOOGLE_AUTH_CLIENT_ID: preserve(),
       // One sanitizing HTTP ingress; no raw TCP exposure and only trusted private callers.
@@ -163,7 +166,7 @@ export default defineRailway(() => {
   });
 
   const worker = service('worker', {
-    source: github('visomi-dev/visomi-stack', { branch: 'main', commitSha: null, checkSuites: true }),
+    source: github('visomi-dev/void-layer', { branch: 'main', commitSha: null, checkSuites: true }),
     root: '/',
     tracing: { enabled: false, autoInstrumentation: false },
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile', watchPatterns },
@@ -192,7 +195,7 @@ export default defineRailway(() => {
     },
   });
 
-  return project('visomi-stack', {
+  return project('void-layer', {
     resources: [gateway, worker, jaeger, broker, brokerData, appDatabase, databaseVolume, privateFiles],
   });
 });

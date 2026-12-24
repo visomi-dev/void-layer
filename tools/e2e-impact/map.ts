@@ -177,6 +177,8 @@ export const sourceTags = {
   'apps/web/api/src/example/cloud-sharing*.ts': ['@cloud'],
   'apps/jobs/worker/{src/**,project.json,rolldown.config.ts,package.json}': ['@gateway', '@otp'],
   'apps/web/gateway/src/*': ['@gateway'],
+  'apps/web/gateway/src/game/**': ['@game'],
+  'apps/web/game/**': ['@game'],
   'apps/web/gateway/src/assets/**': ['@gateway'],
   'apps/web/gateway/src/{api-module,page-errors}*.ts': ['@telemetry'],
   'apps/web/site/src/{components,scripts}/**': ['@site', '@site-pages'],
@@ -310,6 +312,7 @@ export const sourceRoots = [
   'apps/web/vault/src/',
   'apps/web/api/src/',
   'apps/web/gateway/src/',
+  'apps/web/game/',
   'apps/web/realtime/src/',
   'apps/web/site/src/',
   'apps/web/site/public/',
@@ -323,5 +326,6 @@ export const suites = [
   { project: 'web-app-e2e', root: 'apps/web/app-e2e', testDir: 'src', auth: false },
   { project: 'web-app-e2e', root: 'apps/web/app-e2e', testDir: 'auth', auth: true },
   { project: 'web-gateway', root: 'apps/web/gateway', testDir: 'e2e', auth: false },
+  { project: 'web-game-e2e', root: 'apps/web/game-e2e', testDir: 'src', auth: false },
   { project: 'web-site', root: 'apps/web/site', testDir: 'e2e', auth: false },
 ] as const;

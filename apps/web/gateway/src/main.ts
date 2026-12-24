@@ -243,6 +243,7 @@ async function configureApplication(
     staticDirectory: process.env.STATIC_ASSETS_PATH
       ? resolvePath(process.env.STATIC_ASSETS_PATH)
       : fileURLToPath(new URL('./static/', import.meta.url)),
+    ...(origins ? { gameDirectory: fileURLToPath(resolveEntry(process.env.GAME_STATIC_PATH, '../game/')) } : {}),
     browserTelemetry: siteTelemetry,
     ...proxyConfiguration(process.env.AUTH_TRUST_PROXY),
   });

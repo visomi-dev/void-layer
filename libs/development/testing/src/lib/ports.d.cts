@@ -17,7 +17,9 @@ type PortService =
   | 'e2eGateway'
   | 'e2eSite'
   | 'browser'
-  | 'e2eAuthGoogle';
+  | 'e2eAuthGoogle'
+  | 'game'
+  | 'e2eGame';
 
 export const checkoutRoot: string;
 export function resolvePorts(

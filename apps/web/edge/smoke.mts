@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-const origin = 'https://stack.visomi.dev';
+const origin = 'https://void-layer.visomi.dev';
 const marker = 'SYNTHETIC_PRIVATE_QUERY';
 const invalid = ['%', '%zz', '%2', '%2X', '%0G', '%E0%A4%A', '%C3%28', '%FF', '%25%0G', '%/child'];
 const valid = ['%25', '%2525', '%20', '%2F', '%C3%A9', '%F0%9F%8C%8D', '%25zz'];

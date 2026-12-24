@@ -1,0 +1,32 @@
+{
+  "name": "web-game",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/web/game/src",
+  "tags": ["scope:web-frontend", "type:app"],
+  "namedInputs": {
+    "default": ["{projectRoot}/**/*", "sharedGlobals", "{workspaceRoot}/libs/development/testing/src/lib/ports.*"]
+  },
+  "targets": {
+    "serve": {
+      "command": "vite",
+      "continuous": true,
+      "options": { "cwd": "apps/web/game" }
+    },
+    "build": {
+      "command": "vite build",
+      "cache": true,
+      "inputs": ["production", { "externalDependencies": ["vite", "pixora", "pixi.js"] }],
+      "outputs": ["{workspaceRoot}/dist/apps/web/game"],
+      "options": { "cwd": "apps/web/game" }
+    },
+    "typecheck": {
+      "command": "tsc -p apps/web/game/tsconfig.app.json --noEmit",
+      "cache": true
+    },
+    "typecheck-tests": {
+      "command": "tsc -p apps/web/game/tsconfig.spec.json --noEmit",
+      "cache": true
+    }
+  }
+}

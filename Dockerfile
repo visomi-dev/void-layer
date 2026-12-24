@@ -49,7 +49,8 @@ RUN build_project="$APP_NAME" \
       web-realtime) printf '%s\n' 'dist/apps/web/realtime/main.js' > app-entrypoint ;; \
       *) exit 1 ;; \
     esac \
-    && pnpm nx build "$build_project" --parallel=2
+    && pnpm nx build "$build_project" --parallel=2 \
+    && { [ "$APP_NAME" != web-gateway ] || test -f dist/apps/web/game/index.html; }
 
 # The isolated test context supplies the host build and the local preload's sources.
 FROM deps AS test-runtime

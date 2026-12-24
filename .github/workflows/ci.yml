@@ -120,6 +120,9 @@ jobs:
       - name: Install site browsers
         if: matrix.project == 'web-site'
         run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Install game browser
+        if: matrix.project == 'web-game-e2e'
+        run: pnpm exec playwright install --with-deps chromium
       - name: Start the app browser server
         id: app-browsers
         if: matrix.project == 'web-app-e2e'

@@ -67,6 +67,8 @@
     "passport": "0.7.0",
     "pg": "8.23.1",
     "pino": "10.4.0",
+    "pixi.js": "8.24.0",
+    "pixora": "1.0.0-alpha.1",
     "qrcode": "1.5.4",
     "rxjs": "~7.8.2",
     "socket.io": "4.8.4",

@@ -13,6 +13,6 @@ export default defineConfig({
       logs: { enabled: false, invocationLogs: false },
       traces: { enabled: false },
     },
-    triggers: [triggers.fetch({ pattern: 'stack.visomi.dev/*', zone: 'visomi.dev' })],
+    triggers: [triggers.fetch({ pattern: 'void-layer.visomi.dev/*', zone: 'visomi.dev' })],
   },
 });
