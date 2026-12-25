@@ -41,7 +41,7 @@ type Choice = {
 
 const NO_PREPARATION = '';
 
-function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', className = '') {
+export function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', className = '') {
   const node = document.createElement(tag);
 
   node.textContent = text;

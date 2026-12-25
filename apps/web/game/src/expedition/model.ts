@@ -93,6 +93,11 @@ export type Chapter = {
   readonly routes: readonly Route[];
   readonly preparations: readonly Preparation[];
   readonly encounters: readonly Encounter[];
+  /**
+   * The encounter that closes the chapter, if it has one. It is the last encounter of every
+   * route that holds it, so winning such a route is winning it. See `isChapterComplete`.
+   */
+  readonly finalEncounterId?: string;
 };
 
 export type ExpeditionInput = {
