@@ -4,8 +4,9 @@ import type { Page } from '@playwright/test';
 // The seed fixes every expedition, so the safe route is won with the first preparation.
 const sceneUrl = '/play/?seed=2';
 const saveKey = 'void-layer:save';
-// A journey takes this long (mm:ss); the tests move the page clock instead of waiting.
+// A journey takes this long; the tests move the page clock or the saved journey instead of waiting.
 const journeyTime = '30:00';
+const journeyMs = 30 * 60_000;
 
 const languages = [
   {
@@ -18,6 +19,7 @@ const languages = [
       chooseRoute: 'Take this path',
       depart: 'Set out',
       away: 'The party is away',
+      back: 'The party is back',
       receive: 'See what happened',
       result: 'Aftermath',
       victory: 'The party returns with what it found.',
@@ -43,6 +45,7 @@ const languages = [
       chooseRoute: 'Tomar este camino',
       depart: 'Partir',
       away: 'El grupo está fuera',
+      back: 'El grupo ha vuelto',
       receive: 'Ver qué pasó',
       result: 'Lo que queda',
       victory: 'El grupo regresa con lo que encontró.',
@@ -70,10 +73,7 @@ function savedGame(page: Page) {
   return page.evaluate((key) => localStorage.getItem(key), saveKey);
 }
 
-/**
- * Takes the safe route with the preselected preparation, up to the start of the combat.
- * The page clock must be installed: the journey is waited out by moving it.
- */
+/** Takes the safe route with the preselected preparation and sets out; the party is then away. */
 async function setOut(page: Page, text: Text) {
   await page.getByRole('button', { name: text.begin }).click();
 
@@ -84,8 +84,31 @@ async function setOut(page: Page, text: Text) {
   await page.getByRole('button', { name: text.depart }).click();
 
   await expect(heading(page, text.away)).toBeFocused();
+}
 
-  await page.clock.fastForward(journeyTime);
+/**
+ * Brings the party back without a page clock: the saved journey is moved into the past and
+ * the page reopened on it, as after half an hour away. Then the party is received.
+ *
+ * A combat that plays itself is drawn frame by frame. On a page clock those frames come from
+ * timers the browser does not pace, and leaving the page afterwards takes several seconds
+ * with the software renderer of the phone project: enough to run a test out of time. Tests
+ * that reload after a played combat therefore run on the real clock.
+ */
+async function receiveAfterTheWait(page: Page, text: Text) {
+  await page.evaluate(
+    ([key, elapsedMs]) => {
+      const saved = JSON.parse(localStorage.getItem(key) ?? '') as { journey: { startedAt: number } };
+
+      saved.journey.startedAt -= elapsedMs;
+      localStorage.setItem(key, JSON.stringify(saved));
+    },
+    [saveKey, journeyMs] as const,
+  );
+
+  await page.reload();
+
+  await expect(heading(page, text.back)).toBeVisible();
 
   await page.getByRole('button', { name: text.receive }).click();
 }
@@ -97,11 +120,11 @@ for (const { locale, text } of languages) {
     test.use({ locale });
 
     test('keeps the result and the clue after a reload', { tag: ['@game', '@gateway'] }, async ({ page }) => {
-      await page.clock.install();
-
       await page.goto(sceneUrl);
 
       await setOut(page, text);
+
+      await receiveAfterTheWait(page, text);
 
       await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
@@ -158,13 +181,13 @@ for (const { locale, text } of languages) {
       const startOver = page.getByRole('button', { name: text.startOver, exact: true });
       const dialog = page.getByRole('dialog', { name: text.startOverHeading });
 
-      await page.clock.install();
-
       await page.goto(sceneUrl);
 
       await expect(startOver).toBeHidden();
 
       await setOut(page, text);
+
+      await receiveAfterTheWait(page, text);
 
       await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
@@ -408,11 +431,19 @@ test.describe('closing the page', () => {
       });
     });
 
+    // Nothing is saved here, so only a page clock can wait the journey out. Leaving the page
+    // after a combat played on that clock is slow (see `receiveAfterTheWait`), hence the time.
+    test.slow();
+
     await page.clock.install();
 
     await page.goto(sceneUrl);
 
     await setOut(page, text);
+
+    await page.clock.fastForward(journeyTime);
+
+    await page.getByRole('button', { name: text.receive }).click();
 
     await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
