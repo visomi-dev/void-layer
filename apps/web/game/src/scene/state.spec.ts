@@ -66,7 +66,7 @@ function play(actions: readonly SceneAction[], from: SceneState = initialState) 
 const depart: readonly SceneAction[] = [
   { type: 'begin' },
   { type: 'choose-route', routeId: 'low' },
-  { type: 'depart', preparationId: 'rest', result: victory },
+  { type: 'depart', preparationId: 'rest', seed: 7, result: victory },
 ];
 
 describe('scene state', () => {
@@ -74,13 +74,21 @@ describe('scene state', () => {
     expect(initialState.step).toBe('intro');
     expect(play([{ type: 'begin' }]).step).toBe('routes');
     expect(play(depart.slice(0, 2))).toMatchObject({ step: 'preparation', routeId: 'low' });
-    expect(play(depart)).toMatchObject({ step: 'combat', preparationId: 'rest', result: victory, played: 0 });
+    expect(play(depart)).toEqual({
+      step: 'combat',
+      routeId: 'low',
+      preparationId: 'rest',
+      seed: 7,
+      result: victory,
+      played: 0,
+      clueIds: [],
+    });
   });
 
   it('ignores actions that do not belong to the current step', () => {
     const ignored: readonly SceneAction[] = [
       { type: 'choose-route', routeId: 'low' },
-      { type: 'depart', preparationId: null, result: victory },
+      { type: 'depart', preparationId: null, seed: 7, result: victory },
       { type: 'advance' },
       { type: 'skip' },
       { type: 'return' },
@@ -144,7 +152,7 @@ describe('scene state', () => {
     const state = play([
       { type: 'begin' },
       { type: 'choose-route', routeId: 'high' },
-      { type: 'depart', preparationId: null, result: defeat },
+      { type: 'depart', preparationId: null, seed: 7, result: defeat },
       { type: 'skip' },
     ]);
 
@@ -155,7 +163,14 @@ describe('scene state', () => {
     const first = play([...depart, { type: 'skip' }]);
     const other = reduce(first, { type: 'choose-route', routeId: 'high' });
 
-    expect(other).toMatchObject({ step: 'preparation', routeId: 'high', result: null, played: 0, clueIds: ['mark'] });
+    expect(other).toMatchObject({
+      step: 'preparation',
+      routeId: 'high',
+      result: null,
+      seed: null,
+      played: 0,
+      clueIds: ['mark'],
+    });
     expect(reduce(other, { type: 'return' })).toMatchObject({ step: 'routes', clueIds: ['mark'] });
     expect(reduce(first, { type: 'return' })).toMatchObject({ step: 'routes', result: null, clueIds: ['mark'] });
 
@@ -165,6 +180,21 @@ describe('scene state', () => {
     );
 
     expect(again.clueIds).toEqual(['mark']);
+  });
+
+  it('starts over from any step after the intro', () => {
+    const fighting = play(depart);
+
+    expect(reduce(initialState, { type: 'start-over' })).toBe(initialState);
+
+    for (const state of [
+      play(depart.slice(0, 1)),
+      play(depart.slice(0, 2)),
+      fighting,
+      play([{ type: 'skip' }], fighting),
+    ]) {
+      expect(reduce(state, { type: 'start-over' })).toBe(initialState);
+    }
   });
 });
 

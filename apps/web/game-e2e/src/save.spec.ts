@@ -1,0 +1,302 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+// The seed fixes every expedition, so the safe route is won with the first preparation.
+const sceneUrl = '/play/?seed=2';
+const saveKey = 'void-layer:save';
+
+const languages = [
+  {
+    locale: 'en-US',
+    text: {
+      intro: 'Arrival',
+      begin: 'Go to the crossing',
+      routes: 'Choose a path',
+      safeRoute: 'The Ash Stair',
+      chooseRoute: 'Take this path',
+      depart: 'Set out',
+      result: 'Aftermath',
+      victory: 'The party returns with what it found.',
+      safeClue: 'Rope burns',
+      safeFragment: 'Each of them has rung the bell.',
+      returnToCrossing: 'Return to the crossing',
+      clues: 'Clues so far: Rope burns',
+      explored: 'Already walked',
+      rejected: 'Your saved game could not be restored. A new game has started.',
+      startOver: 'Start over',
+      startOverHeading: 'Start over?',
+      keepPlaying: 'Keep playing',
+      confirm: 'Erase and start over',
+    },
+  },
+  {
+    locale: 'es-MX',
+    text: {
+      intro: 'Llegada',
+      begin: 'Ir al cruce',
+      routes: 'Elige un camino',
+      safeRoute: 'La Escalera de Ceniza',
+      chooseRoute: 'Tomar este camino',
+      depart: 'Partir',
+      result: 'Lo que queda',
+      victory: 'El grupo regresa con lo que encontró.',
+      safeClue: 'Quemaduras de cuerda',
+      safeFragment: 'Todos han tañido la campana.',
+      returnToCrossing: 'Volver al cruce',
+      clues: 'Pistas hasta ahora: Quemaduras de cuerda',
+      explored: 'Ya recorrido',
+      rejected: 'No se pudo recuperar tu partida guardada. Empezó una partida nueva.',
+      startOver: 'Empezar de nuevo',
+      startOverHeading: '¿Empezar de nuevo?',
+      keepPlaying: 'Seguir jugando',
+      confirm: 'Borrar y empezar de nuevo',
+    },
+  },
+];
+
+type Text = (typeof languages)[number]['text'];
+
+function heading(page: Page, name: string) {
+  return page.getByRole('heading', { name, level: 2 });
+}
+
+function savedGame(page: Page) {
+  return page.evaluate((key) => localStorage.getItem(key), saveKey);
+}
+
+/** Takes the safe route with the preselected preparation, up to the start of the combat. */
+async function setOut(page: Page, text: Text) {
+  await page.getByRole('button', { name: text.begin }).click();
+
+  await page.getByRole('radio', { name: text.safeRoute, exact: true }).check();
+
+  await page.getByRole('button', { name: text.chooseRoute }).click();
+
+  await page.getByRole('button', { name: text.depart }).click();
+}
+
+test.use({ viewport: { width: 360, height: 640 } });
+
+for (const { locale, text } of languages) {
+  test.describe(locale, () => {
+    test.use({ locale });
+
+    test('keeps the result and the clue after a reload', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+      await page.goto(sceneUrl);
+
+      await setOut(page, text);
+
+      await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
+
+      await page.reload();
+
+      // The page loads like any other document: the restored step does not take focus.
+      await expect(heading(page, text.result)).toBeVisible();
+
+      await expect(heading(page, text.result)).not.toBeFocused();
+
+      await expect(page.getByRole('status')).toHaveText(text.victory);
+
+      await expect(page.getByText(text.safeClue)).toBeVisible();
+
+      await expect(page.getByText(text.safeFragment)).toBeVisible();
+
+      await page.getByRole('button', { name: text.returnToCrossing }).click();
+
+      await expect(page.getByText(text.clues)).toBeVisible();
+
+      await page.reload();
+
+      await expect(heading(page, text.routes)).toBeVisible();
+
+      await expect(page.getByText(text.clues)).toBeVisible();
+
+      await expect(page.getByText(text.explored)).toBeVisible();
+    });
+
+    test('replaces a saved game it cannot read with a new one', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+      await page.goto(sceneUrl);
+
+      await page.evaluate((key) => localStorage.setItem(key, '{"version":1,"step":'), saveKey);
+
+      await page.reload();
+
+      await expect(page.getByRole('status')).toHaveText(text.rejected);
+
+      await expect(heading(page, text.intro)).toBeVisible();
+
+      const cleared = await savedGame(page);
+
+      expect(cleared).toBeNull();
+
+      // The message gives way to the game as soon as it goes on.
+      await page.getByRole('button', { name: text.begin }).click();
+
+      await expect(page.getByRole('status')).toBeEmpty();
+
+      await expect(heading(page, text.routes)).toBeFocused();
+    });
+
+    test('starts over after asking, with the keyboard', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+      const startOver = page.getByRole('button', { name: text.startOver, exact: true });
+      const dialog = page.getByRole('dialog', { name: text.startOverHeading });
+
+      await page.goto(sceneUrl);
+
+      await expect(startOver).toBeHidden();
+
+      await setOut(page, text);
+
+      await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
+
+      const box = await startOver.boundingBox();
+
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+
+      // Escape and the first, focused answer both keep the game.
+      await startOver.focus();
+
+      await page.keyboard.press('Enter');
+
+      await expect(dialog).toBeVisible();
+
+      await expect(dialog.getByRole('button', { name: text.keepPlaying })).toBeFocused();
+
+      await page.keyboard.press('Escape');
+
+      await expect(dialog).toBeHidden();
+
+      await expect(startOver).toBeFocused();
+
+      await page.keyboard.press('Enter');
+
+      await page.keyboard.press('Enter');
+
+      await expect(dialog).toBeHidden();
+
+      await expect(heading(page, text.result)).toBeVisible();
+
+      const kept = await savedGame(page);
+
+      expect(kept).not.toBeNull();
+
+      await page.keyboard.press('Enter');
+
+      await page.keyboard.press('Tab');
+
+      await expect(dialog.getByRole('button', { name: text.confirm })).toBeFocused();
+
+      await page.keyboard.press('Enter');
+
+      await expect(heading(page, text.intro)).toBeFocused();
+
+      await expect(startOver).toBeHidden();
+
+      const erased = await savedGame(page);
+
+      expect(erased).toBeNull();
+
+      await page.reload();
+
+      await expect(heading(page, text.intro)).toBeVisible();
+
+      await page.getByRole('button', { name: text.begin }).click();
+
+      await expect(heading(page, text.routes)).toBeFocused();
+
+      await expect(page.getByText(text.explored)).toBeHidden();
+    });
+  });
+}
+
+test.describe('closing the page', () => {
+  test.use({ locale: 'en-US' });
+
+  test('during the combat reopens on its outcome', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+    const [{ text }] = languages;
+    const start = new Date('2026-01-01T00:00:00Z');
+
+    // The page runs on a controlled clock, so the combat can be held at its very start.
+    await page.clock.install({ time: start });
+
+    await page.goto(sceneUrl);
+
+    await page.getByRole('button', { name: text.begin }).click();
+
+    await page.getByRole('radio', { name: 'The Bell Gallery', exact: true }).check();
+
+    await page.getByRole('button', { name: text.chooseRoute }).click();
+
+    await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
+
+    await page.getByRole('button', { name: text.depart }).click();
+
+    // With time stopped the combat cannot play itself out before the page is left.
+    await expect(heading(page, 'The expedition')).toBeVisible();
+
+    await expect(page.getByRole('button', { name: 'Skip to the outcome' })).toBeVisible();
+
+    // Seed 2 wins this route and seed 3 loses it. The reopened page shows the saved
+    // victory, so the outcome comes from the saved seed and not from the address.
+    await page.goto('/play/?seed=3');
+
+    await expect(heading(page, text.result)).toBeVisible();
+
+    await expect(page.getByRole('status')).toHaveText(text.victory);
+
+    await expect(page.getByText('The first toll')).toBeVisible();
+  });
+
+  test('follows the game another tab saves and erases', { tag: ['@game', '@gateway'] }, async ({ context, page }) => {
+    const [{ text }] = languages;
+    const other = await context.newPage();
+
+    await page.goto(sceneUrl);
+
+    await other.goto(sceneUrl);
+
+    await page.getByRole('button', { name: text.begin }).click();
+
+    await expect(heading(other, text.routes)).toBeVisible();
+
+    await other.getByRole('button', { name: text.startOver, exact: true }).click();
+
+    await other.getByRole('button', { name: text.confirm }).click();
+
+    await expect(heading(other, text.intro)).toBeVisible();
+
+    // The first tab does not keep its old screen, from which it would save the erased game again.
+    await expect(heading(page, text.intro)).toBeVisible();
+
+    const erased = await savedGame(page);
+
+    expect(erased).toBeNull();
+  });
+
+  test('plays without saving when the storage is blocked', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+    const [{ text }] = languages;
+    const errors: string[] = [];
+
+    page.on('pageerror', (error) => errors.push(error.message));
+
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        get() {
+          throw new DOMException('blocked', 'SecurityError');
+        },
+      });
+    });
+
+    await page.goto(sceneUrl);
+
+    await setOut(page, text);
+
+    await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
+
+    await page.reload();
+
+    await expect(heading(page, text.intro)).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+});
