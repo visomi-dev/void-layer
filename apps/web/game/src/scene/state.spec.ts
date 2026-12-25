@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+
+import type { Chapter, Combatant, ExpeditionResult } from '../expedition';
+
+import { combatSnapshot, initialState, reduce } from './state';
+import type { SceneAction, SceneState } from './state';
+
+const hero: Combatant = { id: 'hero', figureId: 'traveller', maxHealth: 20, attack: 5, defense: 1, speed: 5 };
+const rat: Combatant = { id: 'rat', figureId: 'goblin', maxHealth: 6, attack: 3, defense: 0, speed: 4 };
+const owl: Combatant = { id: 'owl', figureId: 'soul', maxHealth: 8, attack: 3, defense: 0, speed: 4 };
+const chapter: Chapter = {
+  id: 'test',
+  routes: [
+    {
+      id: 'low',
+      encounterIds: ['rats', 'owls'],
+      danger: 1,
+      ambushChance: 0,
+      reward: { itemId: 'coin', clueId: 'mark' },
+    },
+    { id: 'high', encounterIds: ['owls'], danger: 2, ambushChance: 0, reward: { itemId: 'key', clueId: 'door' } },
+  ],
+  preparations: [{ id: 'rest', bonus: { maxHealth: 5 } }],
+  encounters: [
+    { id: 'rats', enemies: [rat] },
+    { id: 'owls', enemies: [owl] },
+  ],
+};
+const cast = { chapter, party: [hero] };
+const victory: ExpeditionResult = {
+  outcome: 'victory',
+  reasons: ['preparation-held'],
+  events: [
+    { type: 'encounter-started', tick: 0, encounterId: 'rats', ambush: true },
+    { type: 'attack', tick: 1, actorId: 'rat', targetId: 'hero', damage: 3, critical: false, targetHealth: 22 },
+    { type: 'attack', tick: 2, actorId: 'hero', targetId: 'rat', damage: 6, critical: true, targetHealth: 0 },
+    { type: 'defeated', tick: 2, combatantId: 'rat' },
+    { type: 'encounter-ended', tick: 3, encounterId: 'rats', outcome: 'won' },
+    { type: 'encounter-started', tick: 4, encounterId: 'owls', ambush: false },
+    { type: 'attack', tick: 5, actorId: 'hero', targetId: 'owl', damage: 8, critical: false, targetHealth: 0 },
+    { type: 'defeated', tick: 5, combatantId: 'owl' },
+    { type: 'encounter-ended', tick: 6, encounterId: 'owls', outcome: 'won' },
+  ],
+  reward: { itemId: 'coin', clueId: 'mark' },
+  survivorIds: ['hero'],
+  ticks: 7,
+};
+const defeat: ExpeditionResult = {
+  outcome: 'defeat',
+  reasons: ['unprepared'],
+  events: [
+    { type: 'encounter-started', tick: 0, encounterId: 'owls', ambush: false },
+    { type: 'attack', tick: 1, actorId: 'owl', targetId: 'hero', damage: 20, critical: false, targetHealth: 0 },
+    { type: 'defeated', tick: 1, combatantId: 'hero' },
+    { type: 'encounter-ended', tick: 2, encounterId: 'owls', outcome: 'lost' },
+  ],
+  reward: null,
+  survivorIds: [],
+  ticks: 3,
+};
+
+function play(actions: readonly SceneAction[], from: SceneState = initialState) {
+  return actions.reduce(reduce, from);
+}
+
+const depart: readonly SceneAction[] = [
+  { type: 'begin' },
+  { type: 'choose-route', routeId: 'low' },
+  { type: 'depart', preparationId: 'rest', result: victory },
+];
+
+describe('scene state', () => {
+  it('walks from the intro to the combat', () => {
+    expect(initialState.step).toBe('intro');
+    expect(play([{ type: 'begin' }]).step).toBe('routes');
+    expect(play(depart.slice(0, 2))).toMatchObject({ step: 'preparation', routeId: 'low' });
+    expect(play(depart)).toMatchObject({ step: 'combat', preparationId: 'rest', result: victory, played: 0 });
+  });
+
+  it('ignores actions that do not belong to the current step', () => {
+    const ignored: readonly SceneAction[] = [
+      { type: 'choose-route', routeId: 'low' },
+      { type: 'depart', preparationId: null, result: victory },
+      { type: 'advance' },
+      { type: 'skip' },
+      { type: 'return' },
+    ];
+
+    for (const action of ignored) {
+      expect(reduce(initialState, action)).toBe(initialState);
+    }
+
+    const fighting = play(depart);
+
+    expect(reduce(fighting, { type: 'begin' })).toBe(fighting);
+    expect(reduce(fighting, { type: 'choose-route', routeId: 'high' })).toBe(fighting);
+    expect(reduce(fighting, { type: 'return' })).toBe(fighting);
+  });
+
+  it('plays the combat back one tick at a time and then shows the result', () => {
+    const played: number[] = [];
+    let state = play(depart);
+
+    while (state.step === 'combat') {
+      state = reduce(state, { type: 'advance' });
+      played.push(state.played);
+    }
+
+    // The defeats share the tick of the attack that caused them.
+    expect(played).toEqual([1, 2, 4, 5, 6, 8, 9]);
+    expect(state).toMatchObject({ step: 'result', clueIds: ['mark'] });
+    expect(reduce(state, { type: 'advance' })).toBe(state);
+  });
+
+  it('skips to the result', () => {
+    expect(play([...depart, { type: 'advance' }, { type: 'skip' }])).toMatchObject({
+      step: 'result',
+      played: victory.events.length,
+      clueIds: ['mark'],
+    });
+  });
+
+  it('gains no clue from a defeat', () => {
+    const state = play([
+      { type: 'begin' },
+      { type: 'choose-route', routeId: 'high' },
+      { type: 'depart', preparationId: null, result: defeat },
+      { type: 'skip' },
+    ]);
+
+    expect(state).toMatchObject({ step: 'result', clueIds: [] });
+  });
+
+  it('offers a new decision after the result and keeps each clue once', () => {
+    const first = play([...depart, { type: 'skip' }]);
+    const other = reduce(first, { type: 'choose-route', routeId: 'high' });
+
+    expect(other).toMatchObject({ step: 'preparation', routeId: 'high', result: null, played: 0, clueIds: ['mark'] });
+    expect(reduce(other, { type: 'return' })).toMatchObject({ step: 'routes', clueIds: ['mark'] });
+    expect(reduce(first, { type: 'return' })).toMatchObject({ step: 'routes', result: null, clueIds: ['mark'] });
+
+    const again = play(
+      [{ type: 'return' }, { type: 'choose-route', routeId: 'low' }, depart[2], { type: 'skip' }],
+      first,
+    );
+
+    expect(again.clueIds).toEqual(['mark']);
+  });
+});
+
+function at(played: number) {
+  return combatSnapshot(cast, { ...play(depart), played });
+}
+
+describe('combat snapshot', () => {
+  it('shows the unharmed, unprepared party before the combat', () => {
+    expect(combatSnapshot(cast, initialState)).toEqual({
+      encounterId: null,
+      ambush: false,
+      ended: null,
+      lastAttack: null,
+      standings: [{ id: 'hero', figureId: 'traveller', side: 'party', health: 20, maxHealth: 20 }],
+    });
+  });
+
+  it('adds the health of the preparation and the enemies of the current encounter', () => {
+    expect(at(1)).toMatchObject({
+      encounterId: 'rats',
+      ambush: true,
+      ended: null,
+      standings: [
+        { id: 'hero', side: 'party', health: 25, maxHealth: 25 },
+        { id: 'rat', figureId: 'goblin', side: 'enemy', health: 6, maxHealth: 6 },
+      ],
+    });
+  });
+
+  it('follows the health of each target and the end of the encounter', () => {
+    expect(at(4)).toMatchObject({
+      ended: null,
+      lastAttack: { actorId: 'hero', targetId: 'rat', critical: true },
+      standings: [
+        { id: 'hero', health: 22 },
+        { id: 'rat', health: 0 },
+      ],
+    });
+    expect(at(5).ended).toBe('won');
+  });
+
+  it('replaces the enemies and keeps the wounds of the party in the next encounter', () => {
+    expect(at(6)).toMatchObject({
+      encounterId: 'owls',
+      ambush: false,
+      ended: null,
+      lastAttack: null,
+      standings: [
+        { id: 'hero', health: 22, maxHealth: 25 },
+        { id: 'owl', health: 8 },
+      ],
+    });
+  });
+});

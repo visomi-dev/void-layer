@@ -1,0 +1,154 @@
+// Pure state of the first scene: which step the player is on and how much of the
+// combat has been played back. No DOM, rendering, clock or randomness.
+
+import type { Chapter, CombatEvent, Combatant, ExpeditionResult } from '../expedition';
+
+export type Step = 'intro' | 'routes' | 'preparation' | 'combat' | 'result';
+
+export type SceneState = {
+  readonly step: Step;
+  readonly routeId: string | null;
+  readonly preparationId: string | null;
+  readonly result: ExpeditionResult | null;
+  /** Number of combat events already played back. */
+  readonly played: number;
+  /** Clues gathered so far, in the order they were found. */
+  readonly clueIds: readonly string[];
+};
+
+export type SceneAction =
+  | { readonly type: 'begin' }
+  | { readonly type: 'choose-route'; readonly routeId: string }
+  | { readonly type: 'depart'; readonly preparationId: string | null; readonly result: ExpeditionResult }
+  /** Plays back the next tick of the combat. */
+  | { readonly type: 'advance' }
+  | { readonly type: 'skip' }
+  /** Goes back to the route choice, keeping the gathered clues. */
+  | { readonly type: 'return' };
+
+export const initialState: SceneState = {
+  step: 'intro',
+  routeId: null,
+  preparationId: null,
+  result: null,
+  played: 0,
+  clueIds: [],
+};
+
+/** Events that share a tick belong to one action and are played back together. */
+function afterNextTick(events: readonly CombatEvent[], played: number): number {
+  const tick = events[played]?.tick;
+  let next = played;
+
+  while (next < events.length && events[next].tick === tick) {
+    next += 1;
+  }
+
+  return next;
+}
+
+/** Moves the playback forward and ends the combat once every event has been played. */
+function playTo(state: SceneState, played: number): SceneState {
+  const { result } = state;
+
+  if (!result || played < result.events.length) {
+    return { ...state, played };
+  }
+
+  const clueId = result.reward?.clueId;
+  const clueIds = clueId === undefined || state.clueIds.includes(clueId) ? state.clueIds : [...state.clueIds, clueId];
+
+  return { ...state, step: 'result', played: result.events.length, clueIds };
+}
+
+const stepsOf: Readonly<Record<SceneAction['type'], readonly Step[]>> = {
+  begin: ['intro'],
+  'choose-route': ['routes', 'result'],
+  depart: ['preparation'],
+  advance: ['combat'],
+  skip: ['combat'],
+  return: ['preparation', 'result'],
+};
+
+/** Returns the next state. An action that does not apply to the current step changes nothing. */
+export function reduce(state: SceneState, action: SceneAction): SceneState {
+  if (!stepsOf[action.type].includes(state.step)) {
+    return state;
+  }
+
+  const events = state.result?.events ?? [];
+
+  switch (action.type) {
+    case 'begin':
+    case 'return': {
+      return { ...state, step: 'routes', result: null, played: 0 };
+    }
+    case 'choose-route': {
+      return { ...state, step: 'preparation', routeId: action.routeId, result: null, played: 0 };
+    }
+    case 'depart': {
+      return playTo({ ...state, step: 'combat', preparationId: action.preparationId, result: action.result }, 0);
+    }
+    case 'advance': {
+      return playTo(state, afterNextTick(events, state.played));
+    }
+    case 'skip': {
+      return playTo(state, events.length);
+    }
+  }
+}
+
+export type Standing = {
+  readonly id: string;
+  readonly figureId: string;
+  readonly side: 'enemy' | 'party';
+  readonly health: number;
+  readonly maxHealth: number;
+};
+
+/** What the stage and the text show for the part of the combat played back so far. */
+export type CombatSnapshot = {
+  readonly encounterId: string | null;
+  readonly ambush: boolean;
+  /** Set once the current encounter is over. */
+  readonly ended: 'lost' | 'won' | null;
+  /** The party first, then the enemies of the current encounter. */
+  readonly standings: readonly Standing[];
+  readonly lastAttack: Extract<CombatEvent, { type: 'attack' }> | null;
+};
+
+export type Cast = { readonly chapter: Chapter; readonly party: readonly Combatant[] };
+
+function standing(combatant: Combatant, side: Standing['side'], extraHealth = 0): Standing {
+  const maxHealth = combatant.maxHealth + extraHealth;
+
+  return { id: combatant.id, figureId: combatant.figureId, side, health: maxHealth, maxHealth };
+}
+
+export function combatSnapshot(cast: Cast, state: SceneState): CombatSnapshot {
+  const preparation = cast.chapter.preparations.find(({ id }) => id === state.preparationId);
+  // Outside the combat the party is shown as it would set out: unprepared and unharmed.
+  const bonus = state.result ? (preparation?.bonus.maxHealth ?? 0) : 0;
+  let party = cast.party.map((member) => standing(member, 'party', bonus));
+  let enemies: Standing[] = [];
+  let snapshot: Omit<CombatSnapshot, 'standings'> = { encounterId: null, ambush: false, ended: null, lastAttack: null };
+  const wound = (event: Extract<CombatEvent, { type: 'attack' }>) => (target: Standing) =>
+    target.id === event.targetId ? { ...target, health: event.targetHealth } : target;
+
+  for (const event of state.result?.events.slice(0, state.played) ?? []) {
+    if (event.type === 'encounter-started') {
+      const encounter = cast.chapter.encounters.find(({ id }) => id === event.encounterId);
+
+      enemies = (encounter?.enemies ?? []).map((enemy) => standing(enemy, 'enemy'));
+      snapshot = { encounterId: event.encounterId, ambush: event.ambush, ended: null, lastAttack: null };
+    } else if (event.type === 'attack') {
+      party = party.map(wound(event));
+      enemies = enemies.map(wound(event));
+      snapshot = { ...snapshot, lastAttack: event };
+    } else if (event.type === 'encounter-ended') {
+      snapshot = { ...snapshot, ended: event.outcome };
+    }
+  }
+
+  return { ...snapshot, standings: [...party, ...enemies] };
+}
