@@ -3,7 +3,7 @@ export const browserPrivacyCopy = {
     title: 'Privacy settings',
     privacy: 'Privacy',
     reportsTitle: 'Error reports',
-    invitation: 'You can share visit counts, feature activity, performance data, and errors to improve Visomi Stack.',
+    invitation: 'You can share visit counts, feature activity, performance data, and errors to improve Void Layer.',
     manualHeading: 'Send one error report',
     manualDetail:
       'When automatic sharing is off, this page can keep a short description of an unexpected error in memory for up to five minutes. You can review it, send it yourself, or discard it. Sending a report does not turn on automatic sharing.',
@@ -46,7 +46,7 @@ export const browserPrivacyCopy = {
     title: 'Configuración de privacidad',
     privacy: 'Privacidad',
     reportsTitle: 'Reportes de error',
-    invitation: 'Puedes compartir datos de visitas, uso de funciones, rendimiento y errores para mejorar Visomi Stack.',
+    invitation: 'Puedes compartir datos de visitas, uso de funciones, rendimiento y errores para mejorar Void Layer.',
     manualHeading: 'Enviar un reporte de error',
     manualDetail:
       'Si el envío automático está desactivado, esta página puede guardar en memoria una descripción breve de un error inesperado por hasta cinco minutos. Puedes revisarla y decidir si quieres enviar el reporte o descartarlo. Enviarlo no activa el envío automático.',

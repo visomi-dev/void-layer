@@ -54,7 +54,7 @@ for (const locale of ['en', 'es']) {
 
     expect(response.status()).toBe(200);
     expect(markup).toContain(`<html lang="${locale}"`);
-    expect(markup).toContain(locale === 'en' ? 'TypeScript tools' : 'Herramientas TypeScript');
+    expect(markup).toContain(locale === 'en' ? 'A tower of 100 floors' : 'Una torre de 100 pisos');
     const errors: string[] = [];
 
     page.on('pageerror', (error) => errors.push(error.message));
@@ -67,7 +67,9 @@ for (const locale of ['en', 'es']) {
     await page.goto(path);
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      locale === 'en' ? 'TypeScript tools for web apps' : 'Herramientas TypeScript para apps web',
+      locale === 'en'
+        ? 'A tower of 100 floors that holds a whole world'
+        : 'Una torre de 100 pisos que guarda un mundo entero',
     );
 
     await page.evaluate(() => document.fonts.ready);
@@ -249,7 +251,9 @@ test('serves readable content with JavaScript disabled', area, async ({ browser 
 
     await page.goto(route('es'));
 
-    await expect(page.getByRole('heading', { name: 'Herramientas TypeScript para apps web' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Void Layer Una torre de 100 pisos que guarda un mundo entero', exact: true }),
+    ).toBeVisible();
   } finally {
     await context.close();
   }

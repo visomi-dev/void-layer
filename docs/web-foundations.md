@@ -231,8 +231,8 @@ website client script; only the existing appearance preference script is loaded.
 
 ## Public website experience
 
-The homepage introduces the stack and its broader product direction. The
-original visual samples now live at `/en/foundations/` and `/es/foundations/`.
-The localized `/architecture/` and `/docs/` pages explain the runtime boundaries
-and local setup. Shared public navigation also wraps the existing component
+The homepage introduces Void Layer and links to the game. The original visual
+samples live at `/en/foundations/` and `/es/foundations/`. The template's
+`/architecture/`, `/docs/` and `/blog/` pages are kept in the repository but are
+not served. Shared public navigation also wraps the existing component
 catalog. See [the website guide](website.md) for page ownership and verification.

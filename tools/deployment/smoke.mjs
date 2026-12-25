@@ -73,7 +73,7 @@ for (const locale of ['en', 'es']) {
   const html = await response.text();
 
   assert.ok(html.includes(`<html lang="${locale}"`));
-  assert.ok(html.includes(`href="${app.origin}/${locale}/"`));
+  assert.ok(html.includes('href="/play/"'));
   const stylesheet = html.match(/href="([^"]+\.css)"/);
 
   assert.ok(stylesheet, 'Compiled stylesheet must be linked');

@@ -13,9 +13,10 @@ type Props = {
   telemetry?: boolean;
   lang?: 'en' | 'es' | 'es-MX';
   ogType?: 'website' | 'article';
+  noindex?: boolean;
 };
 
-const { locale, title, description, telemetry = true, lang = locale, ogType = 'website' } = Astro.props;
+const { locale, title, description, telemetry = true, lang = locale, ogType = 'website', noindex } = Astro.props;
 ---
 
 <!doctype html>
@@ -28,6 +29,8 @@ const { locale, title, description, telemetry = true, lang = locale, ogType = 'w
     {description && <meta name="description" content={description} />}
 
     <title>{title} · Void Layer</title>
+
+    {noindex && <meta name="robots" content="noindex" />}
 
     <meta property="og:site_name" content="Void Layer" />
 

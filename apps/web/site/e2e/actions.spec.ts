@@ -10,7 +10,7 @@ for (const locale of ['en', 'es']) {
 
         await page.emulateMedia({ reducedMotion: 'reduce' });
 
-        for (const route of ['', 'architecture/']) {
+        for (const route of ['']) {
           await page.goto(`/${locale}/${route}`);
 
           await page.evaluate(() => document.fonts.ready);
@@ -42,7 +42,7 @@ for (const locale of ['en', 'es']) {
           }
 
           await page.screenshot({
-            path: info.outputPath(`${route ? 'architecture' : 'home'}-actions.png`),
+            path: info.outputPath('home-actions.png'),
             fullPage: true,
           });
         }

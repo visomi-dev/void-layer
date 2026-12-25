@@ -109,8 +109,8 @@ describe('E2E selection', () => {
     ]);
   });
 
-  test('selects the public site spec for a localized page', () => {
-    const jobs = select(['apps/web/site/src/pages/[locale]/index.astro'], inventories);
+  test.each(['[locale]/index.astro', 'sitemap.xml.ts', 'robots.txt.ts'])('selects the site spec for %s', (page) => {
+    const jobs = select([`apps/web/site/src/pages/${page}`], inventories);
 
     expect(jobs.map(({ specs }) => specs)).toEqual(['none', 'none', 'none', 'none', 'none', [site]]);
     expect(jobs.at(-1)?.project).toBe('web-site');
