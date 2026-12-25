@@ -37,10 +37,11 @@ worker.
 2. Compare two routes.
 3. Prepare the party.
 4. Watch an automatic combat.
-5. Receive an item and a clue.
+5. On victory, receive an item and a clue.
 6. Make the next decision.
 
-Expeditions continue while the player is offline.
+Offline progression is planned: expeditions are meant to continue while the
+player is away. The current prototype runs an expedition in browser memory only.
 
 ## Art direction
 
@@ -59,8 +60,8 @@ Expeditions continue while the player is offline.
 ### Origins
 
 The target is one domain with each surface on its own path: the site at `/`,
-the game at `/play/`, account pages under a dedicated path, the HTTP API at
-`/api` and realtime at `/socket.io`.
+the game at `/play/`, account pages under `/account/{locale}/`, the HTTP API at
+`/api` and realtime at `/socket.io`. Authentication stays on a dedicated host.
 
 In the interim, the authenticated application and authentication live on their
 own hosts. The proposal is to build the authenticated game on the application

@@ -3,23 +3,25 @@
 Void Layer is a web game: an idle expedition game with MMORPG foundations. The
 player is a soul that arrives in a place gathering lost souls, and sends a party
 up a tower of 100 floors. The player reads a chapter, chooses a route, prepares
-the party, watches an automatic combat and decides what to do next. Expeditions
-continue while the player is offline.
+the party, watches an automatic combat and decides what to do next. Offline
+progression is planned: expeditions are meant to continue while the player is
+away. The current prototype runs an expedition in browser memory only.
 
 The vision and the decisions for the first prototype are in
 [game design](docs/game-design.md).
 
 ## Current state
 
-The game is at an early stage. No gameplay exists yet.
+The game is an early prototype.
 
-- `apps/web/game` is a game shell built with Pixora on PixiJS. It renders one
-  placeholder scene and is served at `/play/`.
+- `apps/web/game` is built with Pixora on PixiJS and served at `/play/`. It has
+  a first playable scene: choose a route and a preparation, watch an automatic
+  combat and get a result. The figures are mock values and the text is
+  provisional.
 - The rest of the repository is the runtime inherited from Visomi Stack: public
   site, authentication, account application, API, realtime, worker and
   deployment definitions. It works, and it still carries the template's names,
   copy and examples in many places.
-- The first playable scene is in progress.
 
 See [roadmap and where to help](docs/game-design.md#roadmap-and-where-to-help)
 for the planned work. The author's issue tracker is private, so that section is
@@ -66,11 +68,17 @@ The site is at `http://site.stack.localhost:<dev-port>` and the game at
 the account application and the vault example use the `auth.`, `app.` and
 `vault.` hosts on the same port.
 
-To run everything in containers instead:
+To run the applications from the container image instead of the host
+supervisor:
 
 ```sh
 pnpm dev:compose up --build app
 ```
+
+This builds and starts the gateway image, and brings up PostgreSQL and the
+database initialization with it. Redis and MinIO are separate services; start
+them as shown above when you need them. The mail worker is optional and sits
+behind the `mail-worker` Compose profile.
 
 If the ports are occupied, export `DEV_PORT_BASE` with the start of a free
 block. [Development](docs/development.md) covers ports, live reload, database
@@ -144,6 +152,7 @@ it under that name. They remain the reference for the inherited runtime.
 
 ## Licence
 
-`package.json` declares `MIT`. The repository has no licence text yet. The
-author has not yet decided the licence text for the code or the licence of the
-art and story.
+`package.json` declares `MIT`. The repository has no root licence file yet;
+the only one is `libs/tooling/nx-stack/LICENSE`, for that package. The author
+has not yet decided the licence text for the code or the licence of the art and
+story.

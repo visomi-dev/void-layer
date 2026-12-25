@@ -63,8 +63,9 @@ pnpm nx run web-app-e2e:e2e-impact-check
 
 `stack-check` verifies conformance with the inherited Stack rules described in
 `stack.json` and the [tooling README](libs/tooling/nx-stack/README.md).
-`e2e-impact-check` verifies that every changed path is mapped to the browser
-specs that cover it; see
+`e2e-impact-check` validates the workspace's E2E tags and the mappings from
+source paths to those tags. It does not prove that browser specs cover a change,
+and Markdown files are excluded from the mapping; see
 [affected end-to-end specs](docs/development.md#affected-end-to-end-specs).
 
 Browser and request suites:
@@ -80,12 +81,16 @@ For Markdown-only changes:
 
 ```sh
 pnpm exec prettier --check README.md CONTRIBUTING.md docs/game-design.md
-git diff --check
+git diff --check origin/main...HEAD
 ```
 
-Unit tests collect coverage and require 100% statements, branches, functions and
-lines per source file. [Verification](docs/development.md#verification) explains
-the gate and what each suite covers.
+Some unit suites enforce a coverage gate of 100% statements, branches, functions
+and lines per source file. The gate is set in the Vitest configuration of
+`apps/web/{api,gateway,edge}`, `libs/backend/{db,shared}`,
+`libs/web/backend/shared` and `libs/development/testing`. Other suites,
+including `apps/web/game`, configure no coverage threshold.
+[Verification](docs/development.md#verification) describes the gate and what
+each suite covers.
 
 Never report a check as passed without running it. If you skip a check, say so.
 
