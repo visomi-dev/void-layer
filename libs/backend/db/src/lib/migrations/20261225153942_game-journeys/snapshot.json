@@ -1,0 +1,313 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "7878b99a-bae2-4b15-8dab-76f61eb7ebad",
+  "prevIds": ["3413cb53-7bed-4829-bd9f-9629e9fef698"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "game_journeys"],
+      "writes": [
+        "s|tbl|public.game_journeys",
+        "n|tbl|public.game_journeys",
+        "e|tbl|public.game_journeys",
+        "n|rel|public.game_journeys",
+        "n|type|public.game_journeys",
+        "n|rel|public.game_journeys_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "game_journeys", "game_journeys_unclaimed_key"],
+      "writes": [
+        "s|idx|public.game_journeys_unclaimed_key",
+        "n|idx|public.game_journeys_unclaimed_key",
+        "e|idx|public.game_journeys_unclaimed_key",
+        "n|rel|public.game_journeys_unclaimed_key"
+      ],
+      "reads": ["n|tbl|public.game_journeys", "n|sch|public", "n|col|public.game_journeys.user_id"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "game_journeys", "game_journeys_user_started_idx"],
+      "writes": [
+        "s|idx|public.game_journeys_user_started_idx",
+        "n|idx|public.game_journeys_user_started_idx",
+        "e|idx|public.game_journeys_user_started_idx",
+        "n|rel|public.game_journeys_user_started_idx"
+      ],
+      "reads": [
+        "n|tbl|public.game_journeys",
+        "n|sch|public",
+        "n|col|public.game_journeys.user_id",
+        "n|col|public.game_journeys.started_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "game_journeys"],
+      "writes": [
+        "s|fk|public.game_journeys.game_journeys_user_id_auth_users_id_fkey",
+        "n|fk|public.game_journeys.game_journeys_user_id_auth_users_id_fkey",
+        "e|fk|public.game_journeys.game_journeys_user_id_auth_users_id_fkey",
+        "n|con|public.game_journeys.game_journeys_user_id_auth_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.game_journeys",
+        "n|sch|public",
+        "n|tbl|public.auth_users",
+        "n|sch|public",
+        "n|col|public.game_journeys.user_id",
+        "n|col|public.auth_users.id",
+        "e|uniqueness|public.auth_users.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "game_journeys",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "route_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "preparation_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "seed",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "started_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "claimed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "game_journeys_unclaimed_key",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"claimed_at\" IS NULL",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "game_journeys_user_started_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "started_at",
+            "isExpression": false,
+            "asc": false,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "game_journeys_user_id_auth_users_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "auth_users",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "game_journeys_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "game_journeys_route_id_check",
+        "value": "char_length(\"route_id\") BETWEEN 1 AND 64",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "game_journeys_preparation_id_check",
+        "value": "\"preparation_id\" IS NULL OR char_length(\"preparation_id\") BETWEEN 1 AND 64",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "game_journeys_seed_check",
+        "value": "\"seed\" BETWEEN 0 AND 4294967295",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "game_journeys",
+        "name": "game_journeys_claimed_at_check",
+        "value": "\"claimed_at\" IS NULL OR \"claimed_at\" >= \"started_at\"",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
