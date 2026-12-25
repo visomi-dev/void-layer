@@ -16,14 +16,18 @@ const site = 'apps/web/site/e2e/website.spec.ts';
 const browserNames = ['auth-chromium', 'auth-firefox', 'auth-webkit'];
 
 const inventories: Inventory[] = [
-  { suite: suites[0], browsers: ['api'], specs: [{ file: api, line: 4, tags: ['@pwd-auth'], browsers: ['api'] }] },
   {
-    suite: suites[1],
+    suite: suites.find(({ project }) => project === 'web-api')!,
+    browsers: ['api'],
+    specs: [{ file: api, line: 4, tags: ['@pwd-auth'], browsers: ['api'] }],
+  },
+  {
+    suite: suites.find(({ project, testDir }) => project === 'web-app-e2e' && testDir === 'src')!,
     browsers: ['angular-chromium'],
     specs: [{ file: authLinks, line: 1, tags: ['@sign-in'], browsers: ['angular-chromium'] }],
   },
   {
-    suite: suites[2],
+    suite: suites.find(({ project, testDir }) => project === 'web-app-e2e' && testDir === 'auth')!,
     browsers: browserNames,
     specs: [
       { file: vault, line: 1, tags: ['@vault-setup'], browsers: browserNames },
@@ -36,7 +40,7 @@ const inventories: Inventory[] = [
     ],
   },
   {
-    suite: suites[4],
+    suite: suites.find(({ project }) => project === 'web-site')!,
     browsers: ['astro'],
     specs: [{ file: site, line: 1, tags: ['@site-pages'], browsers: ['astro'] }],
   },
@@ -106,14 +110,10 @@ describe('E2E selection', () => {
   });
 
   test('selects the public site spec for a localized page', () => {
-    expect(filesFor(['apps/web/site/src/pages/[locale]/index.astro'])).toEqual([
-      ['none'],
-      ['none'],
-      ['none'],
-      ['none'],
-      ['none'],
-      [site],
-    ]);
+    const jobs = select(['apps/web/site/src/pages/[locale]/index.astro'], inventories);
+
+    expect(jobs.map(({ specs }) => specs)).toEqual(['none', 'none', 'none', 'none', 'none', [site]]);
+    expect(jobs.at(-1)?.project).toBe('web-site');
   });
 
   test.each([

@@ -79,10 +79,16 @@ it('serves a public site and a closed game namespace on the site host', async ()
       expect(health.status).toBe(200);
     }
 
-    const redirect = await read('/play?source=site');
+    for (const [target, location] of [
+      ['/play', '/play/'],
+      ['/play?source=site', '/play/?source=site'],
+      [`http://${host}/play?x=1`, '/play/?x=1'],
+    ]) {
+      const redirect = await read(target);
 
-    expect(redirect.status).toBe(308);
-    expect(redirect.headers.get('location')).toBe('/play/?source=site');
+      expect(redirect.status).toBe(308);
+      expect(redirect.headers.get('location')).toBe(location);
+    }
 
     const page = await read('/play/');
 

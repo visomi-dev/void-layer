@@ -70,7 +70,11 @@ export function createGatewayApp(options: GatewayOptions) {
 
   if (options.origins) {
     app.use(legacyRedirect(options.origins, 'site'));
-    app.get(/^\/play$/, (request, response) => response.redirect(308, `/play/${request.url.slice('/play'.length)}`));
+    app.get(/^\/play$/, (request, response) => {
+      const queryStart = request.url.indexOf('?');
+
+      return response.redirect(308, `/play/${queryStart === -1 ? '' : request.url.slice(queryStart)}`);
+    });
     app.use('/play', gameRouter(options.gameDirectory, options.helmetMode !== 'inherited'));
   }
 
