@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test';
 
 // The seed fixes every expedition, so both routes are won with the first preparation.
 const sceneUrl = '/play/?seed=2';
+// A journey takes this long (mm:ss); the tests move the page clock instead of waiting.
+const journeyTime = '30:00';
 
 const languages = [
   {
@@ -18,6 +20,10 @@ const languages = [
       preparation: 'Prepare',
       firstPreparation: 'Bind what is left of you',
       depart: 'Set out',
+      away: 'The party is away',
+      timeLeft: 'Time left: 30:00',
+      back: 'The expedition is back.',
+      receive: 'See what happened',
       combat: 'The expedition',
       skip: 'Skip to the outcome',
       result: 'Aftermath',
@@ -45,6 +51,10 @@ const languages = [
       preparation: 'Prepárate',
       firstPreparation: 'Venda lo que queda de ti',
       depart: 'Partir',
+      away: 'El grupo está fuera',
+      timeLeft: 'Tiempo restante: 30:00',
+      back: 'La expedición ha vuelto.',
+      receive: 'Ver qué pasó',
       combat: 'La expedición',
       skip: 'Saltar al desenlace',
       result: 'Lo que queda',
@@ -129,7 +139,8 @@ for (const { locale, lang, text } of languages) {
         const status = page.getByRole('status');
         const start = new Date('2026-01-01T00:00:00Z');
 
-        // The page runs on a controlled clock, so the second combat can be frozen below.
+        // The page runs on a controlled clock, so the journeys can be waited out at once and
+        // the second combat can be frozen below.
         await page.clock.install({ time: start });
 
         await page.goto(sceneUrl);
@@ -178,6 +189,17 @@ for (const { locale, lang, text } of languages) {
 
         await tabTo(page, 'button', text.depart, 'Enter');
 
+        // The party is away for a while; nothing can be received before it is back.
+        await expectStep(page, text.away);
+
+        await expect(page.getByRole('button', { name: text.receive })).toBeHidden();
+
+        await page.clock.fastForward(journeyTime);
+
+        await expect(status).toHaveText(text.back);
+
+        await tabTo(page, 'button', text.receive, 'Enter');
+
         // The combat runs by itself and ends in a few seconds.
         await expectStep(page, text.combat);
 
@@ -208,6 +230,15 @@ for (const { locale, lang, text } of languages) {
         await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
 
         await tabTo(page, 'button', text.depart, 'Enter');
+
+        await expectStep(page, text.away);
+
+        // The stopped clock shows the whole wait, and moves only when the test moves it.
+        await expect(page.getByText(text.timeLeft)).toBeVisible();
+
+        await page.clock.fastForward(journeyTime);
+
+        await tabTo(page, 'button', text.receive, 'Enter');
 
         await expectStep(page, text.combat);
 
@@ -241,6 +272,9 @@ test.describe('without a renderer', () => {
       HTMLCanvasElement.prototype.getContext = () => null;
     });
 
+    // The page runs on a controlled clock, so the journey can be waited out at once.
+    await page.clock.install();
+
     await page.goto(sceneUrl);
 
     await expect(page.locator('#game')).toBeHidden();
@@ -256,6 +290,12 @@ test.describe('without a renderer', () => {
     await page.getByRole('radio', { name: 'Leave as you are', exact: true }).check();
 
     await page.getByRole('button', { name: 'Set out' }).click();
+
+    await expect(page.getByRole('heading', { name: 'The party is away', level: 2 })).toBeFocused();
+
+    await page.clock.fastForward(journeyTime);
+
+    await page.getByRole('button', { name: 'See what happened' }).click();
 
     // Health is readable as text while the combat steps on its own.
     await expect(page.getByRole('list', { name: 'Your party' }).getByRole('listitem')).toHaveCount(2);

@@ -5,8 +5,10 @@ import 'pixi.js/unsafe-eval';
 import { firstScene, startingParty } from './content/first-scene';
 import { texts } from './content/texts';
 import { simulateExpedition } from './expedition';
+import { progress } from './expedition/journey';
 import { resolveLocale } from './messages';
 import { SAVE_KEY, createSaveSlot, createSaveStore } from './save';
+import { untilNextSecond } from './scene/countdown';
 import { randomSeed, seedFromSearch } from './scene/seed';
 import { createStage } from './scene/stage';
 import { attackPlayed, combatSnapshot, reduce } from './scene/state';
@@ -20,6 +22,8 @@ const PLAYBACK_MS = 6000;
 const MIN_TICK_MS = 120;
 const MAX_TICK_MS = 350;
 
+/** The one clock of the game. The rules never read it: every time they need is passed in from here. */
+const now = () => Date.now();
 const mount = document.querySelector<HTMLElement>('#game')!;
 const locale = resolveLocale(navigator.language);
 const cast = { chapter: firstScene, party: startingParty };
@@ -53,13 +57,27 @@ function restore(): SceneState {
   return loaded.state;
 }
 
+/** Draws the current state and returns how far the party of the away step is. */
 function paint() {
   const snapshot = combatSnapshot(cast, state);
+  const journey = state.step === 'away' && state.journey ? progress(state.journey, now()) : null;
 
-  view.render(state, snapshot, notice);
-  stage?.show(snapshot.standings);
+  view.render(state, snapshot, journey, notice);
+  // The stage is empty while the party is out and shows it again once it is back.
+  stage?.show(journey && !journey.done ? [] : snapshot.standings);
 
-  return snapshot;
+  return journey;
+}
+
+/** Paints and keeps the countdown going. `timer` is the only timer, so replacing it stops the wait. */
+function show() {
+  window.clearTimeout(timer);
+
+  const journey = paint();
+
+  if (journey && !journey.done) {
+    timer = window.setTimeout(show, untilNextSecond(journey.remainingMs));
+  }
 }
 
 function apply(action: SceneAction) {
@@ -67,9 +85,9 @@ function apply(action: SceneAction) {
 
   state = reduce(state, action);
   // A progress that could not be saved is tried again on the next action and needs no message.
+  // Receiving the party saves its claimed journey and outcome here, before any playback is scheduled.
   notice = slot.save(state) === 'not-erased' ? texts[locale].ui.saveNotErased : '';
-  window.clearTimeout(timer);
-  paint();
+  show();
 
   if (state.step !== 'combat' || !state.result) {
     return;
@@ -89,21 +107,26 @@ function apply(action: SceneAction) {
 }
 
 function onIntent(intent: Intent) {
-  if (intent.type !== 'depart') {
+  if (intent.type === 'depart') {
+    apply({ type: 'depart', preparationId: intent.preparationId, seed: fixedSeed ?? randomSeed(), now: now() });
+
+    return;
+  }
+
+  if (intent.type !== 'receive') {
     apply(intent);
 
     return;
   }
 
-  if (state.routeId === null) {
+  if (state.step !== 'away' || !state.journey) {
     return;
   }
 
-  const { preparationId } = intent;
-  const seed = fixedSeed ?? randomSeed();
-  const result = simulateExpedition({ ...cast, routeId: state.routeId, preparationId, seed });
+  // The journey decides the expedition: its choices and seed tell the same outcome on any device clock.
+  const { routeId, preparationId, seed } = state.journey;
 
-  apply({ type: 'depart', preparationId, seed, result });
+  apply({ type: 'receive', now: now(), result: simulateExpedition({ ...cast, routeId, preparationId, seed }) });
 }
 
 async function startStage() {
@@ -121,13 +144,12 @@ window.addEventListener('storage', (event) => {
     return;
   }
 
-  window.clearTimeout(timer);
   state = restore();
-  paint();
+  show();
 });
 
 document.documentElement.lang = locale;
-paint();
+show();
 // The DOM view is the whole game; without a supported renderer only the picture is missing.
 void startStage().catch(() => {
   mount.hidden = true;

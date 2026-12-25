@@ -206,6 +206,15 @@ h2:focus {
   min-height: 1.5rem;
 }
 
+.time-left {
+  font-variant-numeric: tabular-nums;
+}
+
+progress {
+  width: 100%;
+  accent-color: #caafff;
+}
+
 .reward {
   display: grid;
   grid-template-columns: auto 1fr;

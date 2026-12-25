@@ -4,7 +4,9 @@
 import { fill } from '../content/texts';
 import type { Texts } from '../content/texts';
 import type { Chapter } from '../expedition';
+import type { JourneyProgress } from '../expedition/journey';
 
+import { formatRemaining } from './countdown';
 import { sameRoster } from './state';
 import type { CombatSnapshot, SceneState, Standing } from './state';
 
@@ -13,6 +15,7 @@ export type Intent =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
   | { readonly type: 'depart'; readonly preparationId: string | null }
+  | { readonly type: 'receive' }
   | { readonly type: 'skip' }
   | { readonly type: 'return' }
   | { readonly type: 'start-over' };
@@ -104,6 +107,11 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
   let shown: SceneState['step'] | null = null;
   let healths = new Map<string, HTMLElement>();
   let action: HTMLElement | null = null;
+  let wait: {
+    readonly timeLeft: HTMLElement;
+    readonly meter: HTMLProgressElement;
+    readonly receive: HTMLElement;
+  } | null = null;
 
   function healthText(target: Standing) {
     return target.health > 0 ? fill(ui.health, { health: target.health, max: target.maxHealth }) : ui.fallen;
@@ -164,6 +172,33 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
       ),
       button(ui.back, () => onIntent({ type: 'return' })),
     ];
+  }
+
+  /** The wait and the action that ends it. `updateAway` shows whichever applies. */
+  function away(state: SceneState) {
+    const timeLeft = element('p', '', 'time-left');
+    const meter = element('progress');
+    const receive = button(ui.receive, () => onIntent({ type: 'receive' }), 'primary');
+
+    meter.max = 1;
+    meter.setAttribute('aria-label', ui.journeyProgress);
+    wait = { timeLeft, meter, receive };
+
+    return [element('h2', ui.awayHeading), element('p', texts.routes[state.routeId!].name), timeLeft, meter, receive];
+  }
+
+  function updateAway(journey: JourneyProgress) {
+    const { timeLeft, meter, receive } = wait!;
+    const text = fill(ui.timeLeft, { time: formatRemaining(journey.remainingMs) });
+
+    // Written only when the shown second changes.
+    if (timeLeft.textContent !== text) {
+      timeLeft.textContent = text;
+    }
+
+    meter.value = journey.fraction;
+    timeLeft.hidden = journey.done;
+    receive.hidden = !journey.done;
   }
 
   function standings(heading: string, side: Standing['side'], snapshot: CombatSnapshot) {
@@ -282,6 +317,9 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
       case 'preparation': {
         return preparation(state);
       }
+      case 'away': {
+        return away(state);
+      }
       case 'combat': {
         return combat(snapshot);
       }
@@ -291,9 +329,13 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
     }
   }
 
-  function statusText(state: SceneState, snapshot: CombatSnapshot) {
+  function statusText(state: SceneState, snapshot: CombatSnapshot, journey: JourneyProgress | null) {
     if (state.step === 'result') {
       return state.result?.outcome === 'victory' ? ui.victory : ui.defeat;
+    }
+
+    if (state.step === 'away') {
+      return journey?.done ? ui.journeyBack : '';
     }
 
     if (state.step !== 'combat' || snapshot.encounterId === null) {
@@ -337,8 +379,11 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
   const startOverDialog = startOver();
 
   return {
-    /** `notice` is said in the live region while the scene itself has nothing to say. */
-    render(state: SceneState, snapshot: CombatSnapshot, notice = '') {
+    /**
+     * `journey` is how far the party of the away step is. `notice` is said in the live region
+     * while the scene itself has nothing to say.
+     */
+    render(state: SceneState, snapshot: CombatSnapshot, journey: JourneyProgress | null, notice = '') {
       const changed = state.step !== shown;
 
       if (changed) {
@@ -368,7 +413,11 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
         updateCombat(snapshot);
       }
 
-      const text = statusText(state, snapshot) || notice;
+      if (state.step === 'away' && journey) {
+        updateAway(journey);
+      }
+
+      const text = statusText(state, snapshot, journey) || notice;
 
       if (status.textContent !== text) {
         status.textContent = text;

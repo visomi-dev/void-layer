@@ -4,6 +4,8 @@ import type { Page } from '@playwright/test';
 // The seed fixes every expedition, so the safe route is won with the first preparation.
 const sceneUrl = '/play/?seed=2';
 const saveKey = 'void-layer:save';
+// A journey takes this long (mm:ss); the tests move the page clock instead of waiting.
+const journeyTime = '30:00';
 
 const languages = [
   {
@@ -15,6 +17,8 @@ const languages = [
       safeRoute: 'The Ash Stair',
       chooseRoute: 'Take this path',
       depart: 'Set out',
+      away: 'The party is away',
+      receive: 'See what happened',
       result: 'Aftermath',
       victory: 'The party returns with what it found.',
       safeClue: 'Rope burns',
@@ -38,6 +42,8 @@ const languages = [
       safeRoute: 'La Escalera de Ceniza',
       chooseRoute: 'Tomar este camino',
       depart: 'Partir',
+      away: 'El grupo está fuera',
+      receive: 'Ver qué pasó',
       result: 'Lo que queda',
       victory: 'El grupo regresa con lo que encontró.',
       safeClue: 'Quemaduras de cuerda',
@@ -64,7 +70,10 @@ function savedGame(page: Page) {
   return page.evaluate((key) => localStorage.getItem(key), saveKey);
 }
 
-/** Takes the safe route with the preselected preparation, up to the start of the combat. */
+/**
+ * Takes the safe route with the preselected preparation, up to the start of the combat.
+ * The page clock must be installed: the journey is waited out by moving it.
+ */
 async function setOut(page: Page, text: Text) {
   await page.getByRole('button', { name: text.begin }).click();
 
@@ -73,6 +82,12 @@ async function setOut(page: Page, text: Text) {
   await page.getByRole('button', { name: text.chooseRoute }).click();
 
   await page.getByRole('button', { name: text.depart }).click();
+
+  await expect(heading(page, text.away)).toBeFocused();
+
+  await page.clock.fastForward(journeyTime);
+
+  await page.getByRole('button', { name: text.receive }).click();
 }
 
 test.use({ viewport: { width: 360, height: 640 } });
@@ -82,6 +97,8 @@ for (const { locale, text } of languages) {
     test.use({ locale });
 
     test('keeps the result and the clue after a reload', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+      await page.clock.install();
+
       await page.goto(sceneUrl);
 
       await setOut(page, text);
@@ -140,6 +157,8 @@ for (const { locale, text } of languages) {
     test('starts over after asking, with the keyboard', { tag: ['@game', '@gateway'] }, async ({ page }) => {
       const startOver = page.getByRole('button', { name: text.startOver, exact: true });
       const dialog = page.getByRole('dialog', { name: text.startOverHeading });
+
+      await page.clock.install();
 
       await page.goto(sceneUrl);
 
@@ -231,6 +250,12 @@ test.describe('closing the page', () => {
 
     await page.getByRole('button', { name: text.depart }).click();
 
+    await expect(heading(page, text.away)).toBeVisible();
+
+    await page.clock.fastForward(journeyTime);
+
+    await page.getByRole('button', { name: text.receive }).click();
+
     // With time stopped the combat cannot play itself out before the page is left.
     await expect(heading(page, 'The expedition')).toBeVisible();
 
@@ -245,6 +270,97 @@ test.describe('closing the page', () => {
     await expect(page.getByRole('status')).toHaveText(text.victory);
 
     await expect(page.getByText('The first toll')).toBeVisible();
+  });
+
+  test('waits out a journey across reloads and resolves it once', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+    const [{ text }] = languages;
+    const start = new Date('2026-01-01T00:00:00Z');
+    const receive = page.getByRole('button', { name: text.receive });
+
+    // The stopped clock moves only when the test moves it, so the time left is exact.
+    await page.clock.install({ time: start });
+
+    await page.goto(sceneUrl);
+
+    await page.getByRole('button', { name: text.begin }).click();
+
+    await page.getByRole('radio', { name: text.safeRoute, exact: true }).check();
+
+    await page.getByRole('button', { name: text.chooseRoute }).click();
+
+    await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
+
+    await page.getByRole('button', { name: text.depart }).click();
+
+    await expect(heading(page, text.away)).toBeFocused();
+
+    await expect(page.getByText('Time left: 30:00')).toBeVisible();
+
+    await page.clock.fastForward('10:00');
+
+    await expect(page.getByText('Time left: 20:00')).toBeVisible();
+
+    // Closing the page does not stop the journey or bring it back early.
+    await page.reload();
+
+    await expect(heading(page, text.away)).toBeVisible();
+
+    await expect(page.getByText('Time left: 20:00')).toBeVisible();
+
+    await expect(receive).toBeHidden();
+
+    await expect(page.getByRole('status')).toBeEmpty();
+
+    await page.clock.fastForward('20:00');
+
+    await expect(page.getByRole('status')).toHaveText('The expedition is back.');
+
+    await expect(page.getByText('Time left', { exact: false })).toBeHidden();
+
+    // A page reopened after the return offers the same action.
+    await page.reload();
+
+    await expect(heading(page, text.away)).toBeVisible();
+
+    await expect(page.getByRole('status')).toHaveText('The expedition is back.');
+
+    await receive.click();
+
+    // With time stopped the combat does not play itself out; the claim is saved already.
+    await expect(heading(page, 'The expedition')).toBeFocused();
+
+    const claimed = await savedGame(page);
+
+    expect(JSON.parse(claimed ?? '{}')).toMatchObject({
+      step: 'result',
+      journey: { claimedAt: start.getTime() + 3_600_000 + 1_800_000 },
+      clueIds: ['rope-burns'],
+    });
+
+    await page.getByRole('button', { name: 'Skip to the outcome' }).click();
+
+    await expect(heading(page, text.result)).toBeFocused();
+
+    await expect(page.getByRole('status')).toHaveText(text.victory);
+
+    await expect(page.getByText(text.safeClue)).toBeVisible();
+
+    // Reopening after the claim shows the result again and resolves nothing more.
+    await page.reload();
+
+    await expect(heading(page, text.result)).toBeVisible();
+
+    await expect(page.getByRole('status')).toHaveText(text.victory);
+
+    await expect(receive).toBeHidden();
+
+    const reopened = await savedGame(page);
+
+    expect(reopened).toBe(claimed);
+
+    await page.getByRole('button', { name: text.returnToCrossing }).click();
+
+    await expect(page.getByText(text.clues, { exact: true })).toBeVisible();
   });
 
   test('follows the game another tab saves and erases', { tag: ['@game', '@gateway'] }, async ({ context, page }) => {
@@ -286,6 +402,8 @@ test.describe('closing the page', () => {
         },
       });
     });
+
+    await page.clock.install();
 
     await page.goto(sceneUrl);
 

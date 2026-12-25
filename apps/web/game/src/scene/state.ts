@@ -1,14 +1,23 @@
-// Pure state of the first scene: which step the player is on and how much of the
-// combat has been played back. No DOM, rendering, clock or randomness.
+// Pure state of the first scene: which step the player is on, the journey under way and how
+// much of the combat has been played back. No DOM, rendering, clock or randomness: the
+// current time arrives in the actions that need it.
 
 import type { Chapter, CombatEvent, Combatant, ExpeditionResult } from '../expedition';
+import { canStart, claim, start } from '../expedition/journey';
+import type { Journey } from '../expedition/journey';
 
-export type Step = 'intro' | 'routes' | 'preparation' | 'combat' | 'result';
+/** `away`: the party has set out and is not back, or is back and has not been received yet. */
+export type Step = 'intro' | 'routes' | 'preparation' | 'away' | 'combat' | 'result';
 
 export type SceneState = {
   readonly step: Step;
   readonly routeId: string | null;
   readonly preparationId: string | null;
+  /**
+   * The expedition that set out: unclaimed while away, claimed from the moment it is received
+   * and for as long as its result is shown.
+   */
+  readonly journey: Journey | null;
   readonly result: ExpeditionResult | null;
   /** Seed that produced `result`, kept so a saved game can compute the same result again. */
   readonly seed: number | null;
@@ -21,12 +30,10 @@ export type SceneState = {
 export type SceneAction =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
-  | {
-      readonly type: 'depart';
-      readonly preparationId: string | null;
-      readonly seed: number;
-      readonly result: ExpeditionResult;
-    }
+  /** Sets out at `now`. The outcome is not decided here: it is computed when the party is received. */
+  | { readonly type: 'depart'; readonly preparationId: string | null; readonly seed: number; readonly now: number }
+  /** Receives the party once it is back. `result` is the expedition simulated from the journey. */
+  | { readonly type: 'receive'; readonly now: number; readonly result: ExpeditionResult }
   /** Plays back the next tick of the combat. */
   | { readonly type: 'advance' }
   | { readonly type: 'skip' }
@@ -39,6 +46,7 @@ export const initialState: SceneState = {
   step: 'intro',
   routeId: null,
   preparationId: null,
+  journey: null,
   result: null,
   seed: null,
   played: 0,
@@ -71,14 +79,40 @@ function playTo(state: SceneState, played: number): SceneState {
   return { ...state, step: 'result', played: result.events.length, clueIds };
 }
 
+type ActionOf<Type extends SceneAction['type']> = Extract<SceneAction, { readonly type: Type }>;
+
+/** The party leaves on the chosen route, unless a journey already holds the only place. */
+function setOut(state: SceneState, { preparationId, seed, now }: ActionOf<'depart'>): SceneState {
+  if (state.routeId === null || !canStart(state.journey ? [state.journey] : [])) {
+    return state;
+  }
+
+  const journey = start({ routeId: state.routeId, preparationId }, seed, now);
+
+  return { ...state, step: 'away', preparationId, journey };
+}
+
+/** Claims the journey and starts the combat. Too early, or received already, nothing is due. */
+function receive(state: SceneState, { now, result }: ActionOf<'receive'>): SceneState {
+  if (!state.journey) {
+    return state;
+  }
+
+  const { journey, resolved } = claim(state.journey, now);
+
+  // Only the call that resolves the journey plays its combat, so its reward is earned once.
+  return resolved ? playTo({ ...state, step: 'combat', journey, seed: journey.seed, result }, 0) : state;
+}
+
 const stepsOf: Readonly<Record<SceneAction['type'], readonly Step[]>> = {
   begin: ['intro'],
   'choose-route': ['routes', 'result'],
   depart: ['preparation'],
+  receive: ['away'],
   advance: ['combat'],
   skip: ['combat'],
   return: ['preparation', 'result'],
-  'start-over': ['routes', 'preparation', 'combat', 'result'],
+  'start-over': ['routes', 'preparation', 'away', 'combat', 'result'],
 };
 
 /** Returns the next state. An action that does not apply to the current step changes nothing. */
@@ -92,15 +126,24 @@ export function reduce(state: SceneState, action: SceneAction): SceneState {
   switch (action.type) {
     case 'begin':
     case 'return': {
-      return { ...state, step: 'routes', result: null, seed: null, played: 0 };
+      return { ...state, step: 'routes', journey: null, result: null, seed: null, played: 0 };
     }
     case 'choose-route': {
-      return { ...state, step: 'preparation', routeId: action.routeId, result: null, seed: null, played: 0 };
+      return {
+        ...state,
+        step: 'preparation',
+        routeId: action.routeId,
+        journey: null,
+        result: null,
+        seed: null,
+        played: 0,
+      };
     }
     case 'depart': {
-      const { preparationId, seed, result } = action;
-
-      return playTo({ ...state, step: 'combat', preparationId, seed, result }, 0);
+      return setOut(state, action);
+    }
+    case 'receive': {
+      return receive(state, action);
     }
     case 'advance': {
       return playTo(state, afterNextTick(events, state.played));
