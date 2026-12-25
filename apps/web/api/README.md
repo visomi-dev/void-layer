@@ -261,15 +261,21 @@ The account comes only from the session, and another account's journey reads as 
 PostgreSQL keeps both guarantees, so they hold across API instances, tabs and retries:
 
 - One unclaimed journey per account: the partial unique index `game_journeys_unclaimed_key`.
-- A journey resolves once: the claim is one `UPDATE ... WHERE claimed_at IS NULL`. Exactly one
-  call receives `resolved: true`; any other call, simultaneous or later, receives the same stored
-  record with `resolved: false`.
+- A journey is claimed once: the claim is one `UPDATE ... WHERE claimed_at IS NULL`. `resolved`
+  only says which call recorded it: exactly one call receives `true`; any other, simultaneous or
+  later, receives the same stored record with `false`. The stored record is the hand-over, so a
+  client applies the outcome from any claimed record it has not applied yet, not only when
+  `resolved` is `true`; otherwise a lost response would never deliver it. When rewards exist,
+  they are written in the same transaction as that update.
 
 `startedAt`, `claimedAt` and `awayMs` use the database clock; the device clock is never read.
 Route and preparation ids are validated only as short slugs, because the server does not hold
 the game content. It does not compute the outcome or any reward either: the outcome is
 deterministic from the returned route, preparation and seed. The game client does not call
-these routes yet.
+these routes yet. The split-origin gateway allowlists API paths per surface
+(`apps/web/gateway/src/surface-api.ts`) and `/journeys` is on none of them, so today only the
+standalone API and the single-origin gateway serve it; it is allowlisted on one surface when the
+client is wired.
 
 ## Service composition
 

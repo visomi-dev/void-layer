@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { maxUnclaimedJourneys } from '../../src/journeys/service';
 
-import { authenticationFixture } from './support/auth';
+import { authenticationFixture, password } from './support/auth';
 
 const f = authenticationFixture();
 const choice = { routeId: 'synthetic-route', preparationId: 'synthetic-preparation' };
@@ -219,7 +219,26 @@ describe('server-resolved journeys', () => {
 
   it('requires a verified session and the CSRF proof, and rejects malformed requests', async () => {
     const anonymous = await f.client();
+    const unverified = await f.client();
+    const pending = await unverified.call('POST', '/password/sign-up', {
+      email: `${randomUUID()}@example.test`,
+      password,
+    });
     const { browser } = await f.signup();
+
+    expect(pending.data.access).toBe('unverified');
+
+    for (const [method, path, body] of [
+      ['GET', '', undefined],
+      ['POST', '', choice],
+    ] as const) {
+      const refused = await send(unverified, method, path, body);
+
+      expect(refused, `${method} ${path}`).toMatchObject({
+        status: 403,
+        data: { error: 'account_verification_required' },
+      });
+    }
 
     for (const [method, path, body] of [
       ['GET', '', undefined],

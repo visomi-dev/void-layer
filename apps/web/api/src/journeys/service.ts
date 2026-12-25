@@ -24,9 +24,10 @@ const stored = {
   startedAt: gameJourneys.startedAt,
   claimedAt: gameJourneys.claimedAt,
   // Measured with the database clock, so API instances cannot disagree and the device clock is
-  // never consulted. It stops growing once the journey is claimed.
+  // never consulted. It stops growing once the journey is claimed, and a clock stepped back
+  // cannot make it negative.
   awayMs:
-    sql`floor(extract(epoch from (coalesce(${gameJourneys.claimedAt}, now()) - ${gameJourneys.startedAt})) * 1000)`.mapWith(
+    sql`greatest(0, floor(extract(epoch from (coalesce(${gameJourneys.claimedAt}, now()) - ${gameJourneys.startedAt})) * 1000))`.mapWith(
       Number,
     ),
 };
@@ -90,9 +91,13 @@ export class Journeys {
   }
 
   /**
-   * Exactly once: one conditional UPDATE both checks and records the claim. A simultaneous
-   * claim waits on the row lock, then sees `claimed_at` set and matches nothing. The outcome
-   * is deterministic from the returned route, preparation and seed; it is not computed here.
+   * Claimed once: one conditional UPDATE both checks and records the claim. A simultaneous
+   * claim waits on the row lock, then sees `claimed_at` set and matches nothing.
+   *
+   * `resolved` only marks the call that recorded the claim. The stored record is the hand-over:
+   * a caller whose response was lost gets it again with `resolved: false` and must still apply
+   * it. The outcome is deterministic from the returned route, preparation and seed and is not
+   * computed here; once rewards exist they are written in the same transaction as this update.
    */
   async claim(userId: string, id: string): Promise<{ journey: JourneyView; resolved: boolean }> {
     const [claimed] = await this.database

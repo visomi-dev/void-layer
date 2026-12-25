@@ -248,7 +248,7 @@ can retain deleted copies until their retention windows expire.
 
 ## Full data reset
 
-The wipe inventory includes `vault_recovery_copies`.
+The wipe inventory includes `vault_recovery_copies` and `game_journeys`.
 
 **Irreversible. Owner only.** Schedule downtime and stop the gateway, workers,
 deploy and migration jobs, and any other writers before applying the reset.
