@@ -9,9 +9,8 @@ import type { FigureKey } from './model';
  *
  *   scene.add(GraphicsObject, { inputs: { x, y, draw: characterDraw(key) } });
  *
- * Swapping the mock for the final art changes only this function: load the SVG named by
- * `resolveFigure(key).name` as a texture, then draw it with `graphics.texture(...)`, flipped
- * horizontally when `mirrored` is true. Scenes keep calling `characterDraw` unchanged.
+ * This draws the mock figure. A figure that has art (see `./art`) is shown as a sprite of its
+ * texture instead, and the mock stays as the stand-in when there is no art or it fails to load.
  */
 export function characterDraw(key: FigureKey): (graphics: Graphics) => void {
   return (graphics) => drawMockFigure(graphics, key);

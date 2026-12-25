@@ -86,6 +86,44 @@ function collectErrors(page: Page) {
   return errors;
 }
 
+/** The illustrated figures of the stage, as Vite fingerprints them: one file per character of the first scene. */
+const figureArtPath = /^\/play\/assets\/(?:left|right)-[\w-]{8}\.svg$/;
+/** The stage fetches the art of a figure when it first stands on it: the party of two, then each enemy met. */
+const partyArtFiles = 2;
+const sceneArtFiles = 5;
+
+/**
+ * Records where the page sends requests and how its figure art is answered. Only requests that
+ * reach the network are seen here, each under the origin of its URL; a `blob:` or `data:` URL is
+ * not one of them, and keeping the page from using those is left to its content security policy.
+ */
+function collectRequests(page: Page) {
+  const origins = new Set<string>();
+  const art: { path: string; status: number; type: string | undefined }[] = [];
+
+  page.on('request', (request) => origins.add(new URL(request.url()).origin));
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname;
+
+    if (figureArtPath.test(path)) {
+      art.push({ path, status: response.status(), type: response.headers()['content-type'] });
+    }
+  });
+
+  return { origins, art };
+}
+
+/** Every figure art file answered so far came as an SVG image, and each was fetched once. */
+function expectArtServed(art: ReturnType<typeof collectRequests>['art'], files: number) {
+  expect(art).toHaveLength(files);
+  expect(new Set(art.map(({ path }) => path)).size).toBe(files);
+
+  for (const file of art) {
+    expect(file.status).toBe(200);
+    expect(file.type).toMatch(/^image\/svg\+xml\b/);
+  }
+}
+
 /** Moves focus to the next control, checks that it is the expected one and activates it. */
 async function tabTo(page: Page, role: 'button' | 'radio', name: string, key?: 'Enter') {
   const control = page.getByRole(role, { name, exact: true });
@@ -112,6 +150,7 @@ for (const { locale, lang, text } of languages) {
 
     test('renders the first scene through the gateway', { tag: ['@game', '@gateway'] }, async ({ page }) => {
       const errors = collectErrors(page);
+      const requests = collectRequests(page);
       const response = await page.goto('/play/');
 
       expect(response?.status()).toBe(200);
@@ -122,6 +161,14 @@ for (const { locale, lang, text } of languages) {
 
       await expect(page.locator('canvas')).toHaveAttribute('inert', '');
 
+      // The stage draws its figures from art served by the game's own origin, under its policy.
+      // Only the party stands on it before an expedition.
+      await expect.poll(() => requests.art).toHaveLength(partyArtFiles);
+
+      expectArtServed(requests.art, partyArtFiles);
+
+      expect([...requests.origins]).toEqual([new URL(page.url()).origin]);
+
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
 
       await expect(page.getByRole('heading', { name: 'Void Layer', level: 1 })).toBeVisible();
@@ -129,6 +176,9 @@ for (const { locale, lang, text } of languages) {
       await expect(page.getByRole('heading', { name: text.intro, level: 2 })).toBeVisible();
 
       await expect(page.getByRole('button', { name: text.begin })).toBeVisible();
+
+      // Nothing the stage does not show was fetched meanwhile.
+      expectArtServed(requests.art, partyArtFiles);
 
       expect(errors).toEqual([]);
     });
@@ -138,6 +188,7 @@ for (const { locale, lang, text } of languages) {
 
       test('plays both routes with the keyboard', { tag: ['@game', '@gateway'] }, async ({ page }) => {
         const errors = collectErrors(page);
+        const requests = collectRequests(page);
         const status = page.getByRole('status');
         const start = new Date('2026-01-01T00:00:00Z');
 
@@ -262,6 +313,14 @@ for (const { locale, lang, text } of languages) {
         await expect(page.getByText(text.safeItem)).toBeHidden();
 
         await expect(page.getByText(text.safeFragment)).toBeHidden();
+
+        // Both routes together brought every character of the scene onto the stage, and the
+        // art of each was fetched once, from the game's own origin.
+        await expect.poll(() => requests.art).toHaveLength(sceneArtFiles);
+
+        expectArtServed(requests.art, sceneArtFiles);
+
+        expect([...requests.origins]).toEqual([new URL(page.url()).origin]);
 
         expect(errors).toEqual([]);
       });
