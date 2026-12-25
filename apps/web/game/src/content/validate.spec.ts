@@ -110,8 +110,63 @@ describe('content validation', () => {
       withChapter({ finalEncounterId: 'gallery-sentry' }),
       'route "bell-gallery" does not end with the final encounter',
     ],
+    [
+      'an enemy with the id of a party member',
+      withChapter({
+        encounters: [{ ...firstEncounter, enemies: [{ ...extra, id: 'elf' }] }, ...firstScene.encounters.slice(1)],
+      }),
+      'duplicate combatant id "elf"',
+    ],
+    [
+      'a route id with whitespace',
+      withChapter({ routes: [{ ...firstRoute, id: 'ash stair' }, firstScene.routes[1]] }),
+      'the id "ash stair" is empty or has whitespace',
+    ],
+    [
+      'an empty preparation id',
+      withChapter({ preparations: [{ id: '', bonus: {} }] }),
+      'the id "" is empty or has whitespace',
+    ],
+    [
+      'an encounter on no route',
+      withChapter({ encounters: [...firstScene.encounters, { id: 'spare', enemies: [extra] }] }),
+      'no route reaches the encounter "spare"',
+    ],
+    [
+      'a preparation that takes all the health of a member',
+      withChapter({ preparations: [{ id: 'drain', bonus: { maxHealth: -20 } }] }),
+      'preparation "drain" leaves "elf" without health',
+    ],
+    [
+      'a route the simulation refuses with a preparation',
+      {
+        ...withChapter({ preparations: [{ id: 'rest', bonus: {} }] }),
+        party: [{ ...startingParty[0], skillIds: ['missing'] }],
+      },
+      'route "ash-stair" cannot be played with "rest": Unknown skill',
+    ],
   ])('reports %s', (_, content, problem) => {
     expect(validateContent(content)).toContain(problem);
+  });
+
+  it('accepts the same enemy in two encounters', () => {
+    const [stray] = firstEncounter.enemies;
+    const encounters = firstScene.encounters.map((encounter) =>
+      encounter.id === 'gallery-sentry' ? { ...encounter, enemies: [stray] } : encounter,
+    );
+    const { 'gallery-goblin': _unused, ...combatants } = texts.en.combatants;
+
+    // Its text is still needed once, and the enemy it replaced needs none.
+    expect(
+      validateContent({ ...withChapter({ encounters }), texts: { ...texts, en: { ...texts.en, combatants } } }),
+    ).toEqual([]);
+  });
+
+  it('accepts two routes that reward the same item', () => {
+    const [first, second] = firstScene.routes;
+    const routes = [first, { ...second, reward: { ...second.reward, itemId: first.reward.itemId } }];
+
+    expect(validateContent(withChapter({ routes }))).toEqual([]);
   });
 
   it('reports a text missing in one locale only', () => {

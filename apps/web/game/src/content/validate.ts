@@ -4,7 +4,7 @@
 
 import { characterIds } from '../characters/model';
 import { simulateExpedition } from '../expedition';
-import type { Chapter, Combatant, Equipment, Skill } from '../expedition';
+import type { Chapter, Combatant } from '../expedition';
 import { locales } from '../messages';
 import type { Locale } from '../messages';
 import { stageSlots } from '../scene/layout';
@@ -14,8 +14,6 @@ import type { Texts } from './texts';
 export type Content = {
   readonly chapter: Chapter;
   readonly party: readonly Combatant[];
-  readonly skills?: readonly Skill[];
-  readonly equipment?: readonly Equipment[];
   readonly texts: Readonly<Record<Locale, Texts>>;
 };
 
@@ -26,19 +24,27 @@ function duplicates(ids: readonly string[]): string[] {
 }
 
 function uniqueIds({ chapter, party }: Content): string[] {
-  const enemies = chapter.encounters.flatMap((encounter) => encounter.enemies);
   const groups: Readonly<Record<string, readonly string[]>> = {
     route: chapter.routes.map(({ id }) => id),
     preparation: chapter.preparations.map(({ id }) => id),
     encounter: chapter.encounters.map(({ id }) => id),
-    // Texts and combat events name a combatant by its id alone.
-    combatant: [...party, ...enemies].map(({ id }) => id),
     // A route counts as walked once its clue is held, so two routes cannot share one.
-    item: chapter.routes.map(({ reward }) => reward.itemId),
     clue: chapter.routes.map(({ reward }) => reward.clueId),
   };
+  // Combat events name a combatant by its id alone, so it is unique among those who can meet:
+  // the party and the enemies of one encounter. Two encounters may hold the same enemy.
+  const meeting = [[], ...chapter.encounters.map(({ enemies }) => enemies)].flatMap((enemies) =>
+    duplicates([...party, ...enemies].map(({ id }) => id)),
+  );
 
-  return Object.entries(groups).flatMap(([kind, ids]) => duplicates(ids).map((id) => `duplicate ${kind} id "${id}"`));
+  return [
+    ...Object.entries(groups).flatMap(([kind, ids]) => duplicates(ids).map((id) => `duplicate ${kind} id "${id}"`)),
+    ...[...new Set(meeting)].map((id) => `duplicate combatant id "${id}"`),
+    // Routes and preparations name their radio buttons, so their ids are also ids of the page.
+    ...[...groups['route'], ...groups['preparation']]
+      .filter((id) => id === '' || /\s/.test(id))
+      .map((id) => `the id "${id}" is empty or has whitespace`),
+  ];
 }
 
 function combatantProblems({ chapter, party }: Content): string[] {
@@ -73,9 +79,9 @@ function routeProblems({ chapter }: Content): string[] {
   const problems: string[] = chapter.routes.length === 0 ? ['the chapter has no route'] : [];
   const encounterIds = chapter.encounters.map(({ id }) => id);
 
-  for (const { id, bonus } of chapter.preparations) {
-    if (STATS.some((stat) => bonus[stat] !== undefined && !Number.isFinite(bonus[stat]))) {
-      problems.push(`preparation "${id}" has a bonus out of range`);
+  for (const { id } of chapter.encounters) {
+    if (chapter.routes.every((route) => !route.encounterIds.includes(id))) {
+      problems.push(`no route reaches the encounter "${id}"`);
     }
   }
 
@@ -120,17 +126,43 @@ function finalEncounter({ finalEncounterId, encounters, routes }: Chapter): stri
   ];
 }
 
-/** The simulation checks skills, equipment and their limits itself; a route it refuses cannot be played. */
-function playable({ chapter, party, skills, equipment }: Content): string[] {
-  return chapter.routes.flatMap(({ id }) => {
-    try {
-      simulateExpedition({ chapter, party, skills, equipment, routeId: id, preparationId: null, seed: 0 });
+function preparationProblems({ chapter, party }: Content): string[] {
+  const problems: string[] = [];
 
-      return [];
-    } catch (error) {
-      return [`route "${id}" cannot be played: ${error instanceof Error ? error.message : 'unknown error'}`];
+  for (const { id, bonus } of chapter.preparations) {
+    if (STATS.some((stat) => bonus[stat] !== undefined && !Number.isFinite(bonus[stat]))) {
+      problems.push(`preparation "${id}" has a bonus out of range`);
     }
-  });
+
+    // The simulation does not refuse a party that sets out with no health; it only loses.
+    for (const member of party.filter(({ maxHealth }) => maxHealth + (bonus.maxHealth ?? 0) < 1)) {
+      problems.push(`preparation "${id}" leaves "${member.id}" without health`);
+    }
+  }
+
+  return problems;
+}
+
+/**
+ * Every choice the game offers, played as the game plays it: the simulation checks what the
+ * combatants carry and know, and a choice it refuses cannot be played.
+ */
+function playable({ chapter, party }: Content): string[] {
+  const preparationIds = [null, ...chapter.preparations.map(({ id }) => id)];
+
+  return chapter.routes.flatMap(({ id }) =>
+    preparationIds.flatMap((preparationId) => {
+      try {
+        simulateExpedition({ chapter, party, routeId: id, preparationId, seed: 0 });
+
+        return [];
+      } catch (error) {
+        const choice = preparationId === null ? '' : ` with "${preparationId}"`;
+
+        return [`route "${id}" cannot be played${choice}: ${error instanceof Error ? error.message : 'unknown error'}`];
+      }
+    }),
+  );
 }
 
 function missingTexts({ chapter, party }: Content, locale: Locale, text: Texts): string[] {
@@ -173,6 +205,7 @@ export function validateContent(content: Content): string[] {
     ...uniqueIds(content),
     ...combatantProblems(content),
     ...routeProblems(content),
+    ...preparationProblems(content),
     ...finalEncounter(content.chapter),
     ...playable(content),
     ...locales.flatMap((locale) => missingTexts(content, locale, content.texts[locale])),

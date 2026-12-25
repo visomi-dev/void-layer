@@ -142,6 +142,7 @@ export function createShell({ nav, step, panel, texts, cast }: ShellOptions) {
     }
 
     view = next;
+    // Hidden is `display: none` (see screen.css), so the scene view focusing a heading in it does nothing.
     step.hidden = next !== 'expeditions';
     panel.hidden = next === 'expeditions';
 

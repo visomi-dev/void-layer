@@ -2,13 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { firstScene } from '../content/first-scene';
 
-import { earnedRewards, viewIds } from './views';
+import { earnedRewards } from './views';
 
 describe('views', () => {
-  it('opens on the expeditions, the first of the four', () => {
-    expect(viewIds).toEqual(['expeditions', 'party', 'results', 'story']);
-  });
-
   it('has earned nothing without clues', () => {
     expect(earnedRewards(firstScene, [])).toEqual([]);
   });

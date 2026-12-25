@@ -1,10 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// The seed fixes every expedition, so the safe route is won with the first preparation.
-const sceneUrl = '/play/?seed=2';
-const saveKey = 'void-layer:save';
-const journeyMs = 30 * 60_000;
+import { reopenAfterTheWait, sceneUrl } from './saved-journey';
 
 const languages = [
   {
@@ -154,6 +151,11 @@ for (const { locale, text } of languages) {
 
       await expect(viewButton(page, text.views, text.expeditions)).toHaveAttribute('aria-current', 'page');
 
+      // From the heading of the scene its own control comes first, and the navigation after it.
+      await page.keyboard.press('Tab');
+
+      await expect(page.getByRole('button', { name: text.begin })).toBeFocused();
+
       await tabToView(page, text.views, text.expeditions);
     });
 
@@ -184,20 +186,7 @@ for (const { locale, text } of languages) {
 
       await expect(heading(page, text.away)).toBeFocused();
 
-      // The party comes back without a page clock, as in save.spec.ts: the saved journey is
-      // moved into the past and the page reopened on it. A combat that plays itself on a
-      // page clock makes leaving the page slow on the phone project.
-      await page.evaluate(
-        ([key, elapsedMs]) => {
-          const saved = JSON.parse(localStorage.getItem(key) ?? '') as { journey: { startedAt: number } };
-
-          saved.journey.startedAt -= elapsedMs;
-          localStorage.setItem(key, JSON.stringify(saved));
-        },
-        [saveKey, journeyMs] as const,
-      );
-
-      await page.reload();
+      await reopenAfterTheWait(page);
 
       // A reopened game starts on the expeditions, whatever view was open before.
       await expect(heading(page, text.back)).toBeVisible();

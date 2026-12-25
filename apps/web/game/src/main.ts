@@ -139,6 +139,8 @@ function onIntent(intent: Intent) {
   // acting at the same instant can still both write, and rewards stay deduplicated then.
   if (slot.stale()) {
     adopt();
+    // The game on screen is another one now; the expeditions show where it is.
+    shell.open('expeditions');
 
     return;
   }
@@ -150,12 +152,12 @@ function onIntent(intent: Intent) {
   }
 
   if (intent.type !== 'receive') {
+    apply(intent);
+
     // Starting over is asked from any view and lands on the intro, which the expeditions view shows.
     if (intent.type === 'start-over') {
       shell.open('expeditions');
     }
-
-    apply(intent);
 
     return;
   }
