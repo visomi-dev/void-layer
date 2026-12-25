@@ -1,30 +1,138 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+// The seed fixes every expedition, so both routes are won with the first preparation.
+const sceneUrl = '/play/?seed=2';
 
 const languages = [
-  { locale: 'en-US', lang: 'en', message: 'The first expedition is being prepared.' },
-  { locale: 'es-MX', lang: 'es', message: 'La primera expedición se está preparando.' },
+  {
+    locale: 'en-US',
+    lang: 'en',
+    text: {
+      intro: 'Arrival',
+      begin: 'Go to the crossing',
+      routes: 'Choose a path',
+      safeRoute: 'The Ash Stair',
+      riskyRoute: 'The Bell Gallery',
+      chooseRoute: 'Take this path',
+      preparation: 'Prepare',
+      firstPreparation: 'Bind what is left of you',
+      depart: 'Set out',
+      combat: 'The expedition',
+      skip: 'Skip to the outcome',
+      result: 'Aftermath',
+      victory: 'The party returns with what it found.',
+      reason: 'What you prepared before leaving held when it mattered.',
+      safeItem: 'Dull lantern',
+      safeClue: 'Rope burns',
+      safeFragment: 'Each of them has rung the bell.',
+      riskyItem: 'Cracked clapper',
+      riskyClue: 'The first toll',
+      riskyFragment: 'He was guarding the stair behind it.',
+      takeOther: 'Take the other path: The Bell Gallery',
+    },
+  },
+  {
+    locale: 'es-MX',
+    lang: 'es',
+    text: {
+      intro: 'Llegada',
+      begin: 'Ir al cruce',
+      routes: 'Elige un camino',
+      safeRoute: 'La Escalera de Ceniza',
+      riskyRoute: 'La Galería de la Campana',
+      chooseRoute: 'Tomar este camino',
+      preparation: 'Prepárate',
+      firstPreparation: 'Venda lo que queda de ti',
+      depart: 'Partir',
+      combat: 'La expedición',
+      skip: 'Saltar al desenlace',
+      result: 'Lo que queda',
+      victory: 'El grupo regresa con lo que encontró.',
+      reason: 'Lo que preparaste antes de partir resistió cuando hizo falta.',
+      safeItem: 'Farol opaco',
+      safeClue: 'Quemaduras de cuerda',
+      safeFragment: 'Todos han tañido la campana.',
+      riskyItem: 'Badajo agrietado',
+      riskyClue: 'El primer toque',
+      riskyFragment: 'Custodiaba la escalera que hay detrás.',
+      takeOther: 'Tomar el otro camino: La Galería de la Campana',
+    },
+  },
 ];
 
-for (const { locale, lang, message } of languages) {
+function collectErrors(page: Page) {
+  const errors: string[] = [];
+
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (entry) => {
+    if (entry.type() === 'error') {
+      errors.push(entry.text());
+    }
+  });
+
+  return errors;
+}
+
+/** Moves focus to the next control, checks that it is the expected one and activates it. */
+async function tabTo(page: Page, role: 'button' | 'radio', name: string, key?: 'Enter') {
+  const control = page.getByRole(role, { name, exact: true });
+
+  await page.keyboard.press('Tab');
+
+  await expect(control).toBeFocused();
+
+  if (key) {
+    await page.keyboard.press(key);
+  }
+
+  return control;
+}
+
+/** Each step moves focus to its heading, so the keyboard continues from the new content. */
+async function expectStep(page: Page, heading: string, timeout?: number) {
+  await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeFocused({ timeout });
+}
+
+for (const { locale, lang, text } of languages) {
   test.describe(locale, () => {
     test.use({ locale });
 
-    test(
-      'renders the expedition announcement through the gateway',
-      { tag: ['@game', '@gateway'] },
-      async ({ page }) => {
-        const errors: string[] = [];
+    test('renders the first scene through the gateway', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+      const errors = collectErrors(page);
+      const response = await page.goto('/play/');
 
-        page.on('pageerror', (error) => errors.push(error.message));
-        page.on('console', (entry) => {
-          if (entry.type() === 'error') {
-            errors.push(entry.text());
-          }
-        });
+      expect(response?.status()).toBe(200);
 
-        const response = await page.goto('/play/');
+      await expect(page.locator('main')).toHaveAttribute('data-rendered', '');
 
-        expect(response?.status()).toBe(200);
+      await expect(page.locator('canvas')).toBeVisible();
+
+      await expect(page.locator('canvas')).toHaveAttribute('inert', '');
+
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+
+      await expect(page.getByRole('heading', { name: 'Void Layer', level: 1 })).toBeVisible();
+
+      await expect(page.getByRole('heading', { name: text.intro, level: 2 })).toBeVisible();
+
+      await expect(page.getByRole('button', { name: text.begin })).toBeVisible();
+
+      expect(errors).toEqual([]);
+    });
+
+    test.describe('on a small portrait screen', () => {
+      test.use({ viewport: { width: 360, height: 640 } });
+
+      test('plays both routes with the keyboard', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+        const errors = collectErrors(page);
+        const status = page.getByRole('status');
+        const start = new Date('2026-01-01T00:00:00Z');
+
+        // The page runs on a controlled clock, so the second combat can be frozen below.
+        await page.clock.install({ time: start });
+
+        await page.goto(sceneUrl);
 
         const iconLinks = page.locator('link[rel="icon"], link[rel="apple-touch-icon"]');
 
@@ -49,16 +157,117 @@ for (const { locale, lang, message } of languages) {
 
         await expect(page.locator('main')).toHaveAttribute('data-rendered', '');
 
-        await expect(page.locator('canvas')).toBeVisible();
+        // Intro, then the two routes side by side with the safer one preselected.
+        await tabTo(page, 'button', text.begin, 'Enter');
 
-        await expect(page.locator('html')).toHaveAttribute('lang', lang);
+        await expectStep(page, text.routes);
 
-        await expect(page.getByRole('heading', { name: 'Void Layer' })).toBeAttached();
+        await expect(page.getByRole('radio', { name: text.riskyRoute, exact: true })).not.toBeChecked();
 
-        await expect(page.getByText(message)).toBeAttached();
+        const safeRoute = await tabTo(page, 'radio', text.safeRoute);
+
+        await expect(safeRoute).toBeChecked();
+
+        await tabTo(page, 'button', text.chooseRoute, 'Enter');
+
+        await expectStep(page, text.preparation);
+
+        const preparation = await tabTo(page, 'radio', text.firstPreparation);
+
+        await expect(preparation).toBeChecked();
+
+        await tabTo(page, 'button', text.depart, 'Enter');
+
+        // The combat runs by itself and ends in a few seconds.
+        await expectStep(page, text.combat);
+
+        await expect(page.getByRole('button', { name: text.skip })).toBeVisible();
+
+        await expectStep(page, text.result, 15_000);
+
+        await expect(status).toHaveText(text.victory);
+
+        await expect(page.getByText(text.reason)).toBeVisible();
+
+        await expect(page.getByText(text.safeItem)).toBeVisible();
+
+        await expect(page.getByText(text.safeClue)).toBeVisible();
+
+        await expect(page.getByText(text.safeFragment)).toBeVisible();
+
+        // The clue opens a new decision: the other route, with a different consequence.
+        await tabTo(page, 'button', text.takeOther, 'Enter');
+
+        await expectStep(page, text.preparation);
+
+        await expect(page.getByText(text.riskyRoute)).toBeVisible();
+
+        await tabTo(page, 'radio', text.firstPreparation);
+
+        // With time stopped the combat cannot play itself out, so only Skip reaches the outcome.
+        await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
+
+        await tabTo(page, 'button', text.depart, 'Enter');
+
+        await expectStep(page, text.combat);
+
+        await tabTo(page, 'button', text.skip, 'Enter');
+
+        await expectStep(page, text.result);
+
+        await expect(status).toHaveText(text.victory);
+
+        await expect(page.getByText(text.riskyItem)).toBeVisible();
+
+        await expect(page.getByText(text.riskyClue)).toBeVisible();
+
+        await expect(page.getByText(text.riskyFragment)).toBeVisible();
+
+        await expect(page.getByText(text.safeItem)).toBeHidden();
+
+        await expect(page.getByText(text.safeFragment)).toBeHidden();
 
         expect(errors).toEqual([]);
-      },
-    );
+      });
+    });
   });
 }
+
+test.describe('without a renderer', () => {
+  test.use({ locale: 'en-US', reducedMotion: 'reduce', viewport: { width: 360, height: 640 } });
+
+  test('stays playable as a document', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+    await page.addInitScript(() => {
+      HTMLCanvasElement.prototype.getContext = () => null;
+    });
+
+    await page.goto(sceneUrl);
+
+    await expect(page.locator('#game')).toBeHidden();
+
+    await expect(page.locator('main')).not.toHaveAttribute('data-rendered');
+
+    await page.getByRole('button', { name: 'Go to the crossing' }).click();
+
+    await page.getByRole('radio', { name: 'The Bell Gallery', exact: true }).check();
+
+    await page.getByRole('button', { name: 'Take this path' }).click();
+
+    await page.getByRole('radio', { name: 'Leave as you are', exact: true }).check();
+
+    await page.getByRole('button', { name: 'Set out' }).click();
+
+    // Health is readable as text while the combat steps on its own.
+    await expect(page.getByRole('list', { name: 'Your party' }).getByRole('listitem')).toHaveCount(2);
+
+    await expect(page.getByRole('heading', { name: 'Aftermath', level: 2 })).toBeFocused({ timeout: 15_000 });
+
+    await expect(page.getByRole('status')).toHaveText('The party is driven back down.');
+
+    await expect(page.getByText('You left with nothing prepared, and it showed.')).toBeVisible();
+
+    await expect(page.getByText('You carry nothing back but the way down.')).toBeVisible();
+
+    await expect(page.getByRole('button', { name: 'Return to the crossing' })).toBeVisible();
+  });
+});

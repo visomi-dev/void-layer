@@ -1,0 +1,335 @@
+// The text and controls of the scene, as real DOM: headings, paragraphs, native radio
+// groups and buttons. The canvas is only the picture, so this view is playable on its own.
+
+import { fill } from '../content/texts';
+import type { Texts } from '../content/texts';
+import type { Chapter } from '../expedition';
+
+import { sameRoster } from './state';
+import type { CombatSnapshot, SceneState, Standing } from './state';
+
+/** What the player asked for. The caller turns an intent into a state action. */
+export type Intent =
+  | { readonly type: 'begin' }
+  | { readonly type: 'choose-route'; readonly routeId: string }
+  | { readonly type: 'depart'; readonly preparationId: string | null }
+  | { readonly type: 'skip' }
+  | { readonly type: 'return' };
+
+export type ViewOptions = {
+  /** Rebuilt on every step. */
+  readonly step: HTMLElement;
+  /** Polite live region. It changes only when an encounter starts or ends and at the outcome. */
+  readonly status: HTMLElement;
+  readonly texts: Texts;
+  readonly chapter: Chapter;
+  readonly onIntent: (intent: Intent) => void;
+};
+
+type Choice = {
+  readonly value: string;
+  readonly name: string;
+  readonly details: readonly string[];
+  readonly checked: boolean;
+};
+
+const NO_PREPARATION = '';
+
+function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', className = '') {
+  const node = document.createElement(tag);
+
+  node.textContent = text;
+  node.className = className;
+
+  return node;
+}
+
+function button(label: string, onClick: () => void, className = '') {
+  const node = element('button', label, className);
+
+  node.type = 'button';
+  node.addEventListener('click', onClick);
+
+  return node;
+}
+
+/** A native radio group with a submit button. Each radio is named by its title and described by its details. */
+function choiceForm(
+  name: string,
+  legend: string,
+  choices: readonly Choice[],
+  submit: string,
+  onSubmit: (value: string) => void,
+) {
+  const form = element('form');
+  const group = element('fieldset');
+
+  group.append(element('legend', legend));
+
+  for (const choice of choices) {
+    const label = element('label', '', 'choice');
+    const radio = element('input');
+    const title = element('span', choice.name, 'choice-name');
+    const details = element('span', '', 'choice-details');
+
+    radio.type = 'radio';
+    radio.name = name;
+    radio.value = choice.value;
+    radio.checked = choice.checked;
+    title.id = `${name}-${choice.value}-name`;
+    details.id = `${name}-${choice.value}-details`;
+    details.append(...choice.details.map((detail) => element('span', detail)));
+    radio.setAttribute('aria-labelledby', title.id);
+    radio.setAttribute('aria-describedby', details.id);
+    label.append(radio, title, details);
+    group.append(label);
+  }
+
+  const submitButton = element('button', submit, 'primary');
+
+  form.append(group, submitButton);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    onSubmit(String(new FormData(form).get(name) ?? ''));
+  });
+
+  return form;
+}
+
+export function createView({ step, status, texts, chapter, onIntent }: ViewOptions) {
+  const { ui } = texts;
+  let shown: SceneState['step'] | null = null;
+  let healths = new Map<string, HTMLElement>();
+  let action: HTMLElement | null = null;
+
+  function healthText(target: Standing) {
+    return target.health > 0 ? fill(ui.health, { health: target.health, max: target.maxHealth }) : ui.fallen;
+  }
+
+  function intro() {
+    const chapterTexts = texts.chapters[chapter.id];
+
+    return [
+      element('h2', chapterTexts.title),
+      ...chapterTexts.intro.map((paragraph) => element('p', paragraph)),
+      element('p', chapterTexts.objective, 'objective'),
+      button(ui.begin, () => onIntent({ type: 'begin' }), 'primary'),
+    ];
+  }
+
+  function routes(state: SceneState) {
+    const explored = new Set(chapter.routes.filter((route) => state.clueIds.includes(route.reward.clueId)));
+    const preferred = chapter.routes.find((route) => !explored.has(route)) ?? chapter.routes[0];
+    const choices = chapter.routes.map((route) => ({
+      value: route.id,
+      name: texts.routes[route.id].name,
+      details: [
+        texts.routes[route.id].description,
+        `${ui.risk}: ${texts.routes[route.id].risk}`,
+        ...(explored.has(route) ? [ui.explored] : []),
+      ],
+      checked: route === preferred,
+    }));
+    const clues = state.clueIds.map((clueId) => texts.clues[clueId].name).join(', ');
+
+    return [
+      element('h2', ui.routesHeading),
+      element('p', ui.routesHint),
+      ...(clues ? [element('p', `${ui.clues}: ${clues}`, 'clues')] : []),
+      choiceForm('route', ui.routesLegend, choices, ui.chooseRoute, (routeId) =>
+        onIntent({ type: 'choose-route', routeId }),
+      ),
+    ];
+  }
+
+  function preparation(state: SceneState) {
+    const choices = [
+      ...chapter.preparations.map(({ id }, index) => ({
+        value: id,
+        name: texts.preparations[id].name,
+        details: [texts.preparations[id].description],
+        checked: index === 0,
+      })),
+      { value: NO_PREPARATION, name: ui.noPreparation, details: [ui.noPreparationDescription], checked: false },
+    ];
+
+    return [
+      element('h2', ui.preparationHeading),
+      element('p', `${texts.routes[state.routeId!].name}. ${ui.preparationHint}`),
+      choiceForm('preparation', ui.preparationLegend, choices, ui.depart, (value) =>
+        onIntent({ type: 'depart', preparationId: value === NO_PREPARATION ? null : value }),
+      ),
+      button(ui.back, () => onIntent({ type: 'return' })),
+    ];
+  }
+
+  function standings(heading: string, side: Standing['side'], snapshot: CombatSnapshot) {
+    const group = element('div', '', 'standings');
+    const title = element('h3', heading);
+    const list = element('ul');
+
+    title.id = `standings-${side}`;
+    list.setAttribute('aria-labelledby', title.id);
+
+    for (const target of snapshot.standings.filter((candidate) => candidate.side === side)) {
+      const item = element('li');
+      const health = element('span', healthText(target), 'health');
+
+      healths.set(target.id, health);
+      item.append(element('span', texts.combatants[target.id]), health);
+      list.append(item);
+    }
+
+    group.append(title, list);
+
+    return group;
+  }
+
+  function combat(snapshot: CombatSnapshot) {
+    healths = new Map();
+    action = element('p', '', 'action');
+
+    return [
+      element('h2', ui.combatHeading),
+      element('p', ui.combatHint),
+      standings(ui.party, 'party', snapshot),
+      standings(ui.enemies, 'enemy', snapshot),
+      action,
+      button(ui.skip, () => onIntent({ type: 'skip' })),
+    ];
+  }
+
+  function reward(state: SceneState) {
+    const earned = state.result?.reward;
+
+    if (!earned) {
+      return [element('p', ui.nothingGained)];
+    }
+
+    const item = texts.items[earned.itemId];
+    const list = element('dl', '', 'reward');
+
+    list.append(
+      element('dt', ui.item),
+      element('dd', `${item.name}. ${item.description}`),
+      element('dt', ui.clue),
+      element('dd', texts.clues[earned.clueId].name),
+    );
+
+    return [list, element('h3', ui.fragmentHeading), element('p', texts.clues[earned.clueId].fragment, 'fragment')];
+  }
+
+  function result(state: SceneState) {
+    const others = chapter.routes.filter(({ id }) => id !== state.routeId);
+
+    return [
+      element('h2', ui.resultHeading),
+      ...(state.result?.reasons ?? []).map((reason) => element('p', texts.reasons[reason])),
+      ...reward(state),
+      element('h3', ui.decisionHeading),
+      ...others.map(({ id }) =>
+        button(
+          fill(ui.takeOther, { route: texts.routes[id].name }),
+          () => onIntent({ type: 'choose-route', routeId: id }),
+          'primary',
+        ),
+      ),
+      button(ui.returnToCrossing, () => onIntent({ type: 'return' })),
+    ];
+  }
+
+  function build(state: SceneState, snapshot: CombatSnapshot) {
+    switch (state.step) {
+      case 'intro': {
+        return intro();
+      }
+      case 'routes': {
+        return routes(state);
+      }
+      case 'preparation': {
+        return preparation(state);
+      }
+      case 'combat': {
+        return combat(snapshot);
+      }
+      case 'result': {
+        return result(state);
+      }
+    }
+  }
+
+  function statusText(state: SceneState, snapshot: CombatSnapshot) {
+    if (state.step === 'result') {
+      return state.result?.outcome === 'victory' ? ui.victory : ui.defeat;
+    }
+
+    if (state.step !== 'combat' || snapshot.encounterId === null) {
+      return '';
+    }
+
+    if (snapshot.ended) {
+      return snapshot.ended === 'won' ? ui.encounterWon : ui.encounterLost;
+    }
+
+    const encounter = fill(ui.encounter, { encounter: texts.encounters[snapshot.encounterId] });
+
+    return snapshot.ambush ? `${encounter} ${ui.ambush}` : encounter;
+  }
+
+  function updateCombat(snapshot: CombatSnapshot) {
+    const hit = snapshot.lastAttack;
+
+    // A new encounter changes the enemies, so the lists are rebuilt around the same controls.
+    if (!sameRoster([...healths.keys()], snapshot.standings)) {
+      const lists = step.querySelectorAll('.standings');
+
+      healths = new Map();
+      lists[0].replaceWith(standings(ui.party, 'party', snapshot));
+      lists[1].replaceWith(standings(ui.enemies, 'enemy', snapshot));
+    }
+
+    for (const target of snapshot.standings) {
+      healths.get(target.id)!.textContent = healthText(target);
+    }
+
+    action!.textContent = hit
+      ? fill(hit.critical ? ui.criticalAttack : ui.attack, {
+          actor: texts.combatants[hit.actorId],
+          target: texts.combatants[hit.targetId],
+          damage: hit.damage,
+        })
+      : '';
+  }
+
+  return {
+    render(state: SceneState, snapshot: CombatSnapshot) {
+      const changed = state.step !== shown;
+
+      if (changed) {
+        const [heading, ...rest] = build(state, snapshot);
+
+        step.dataset['step'] = state.step;
+        step.replaceChildren(heading, ...rest);
+
+        // Moving focus to the new heading keeps keyboard and screen reader users in place.
+        // The first render leaves focus alone so the page loads like any other document.
+        if (shown !== null) {
+          heading.tabIndex = -1;
+          heading.focus();
+        }
+
+        shown = state.step;
+      }
+
+      if (state.step === 'combat') {
+        updateCombat(snapshot);
+      }
+
+      const text = statusText(state, snapshot);
+
+      if (status.textContent !== text) {
+        status.textContent = text;
+      }
+    },
+  };
+}

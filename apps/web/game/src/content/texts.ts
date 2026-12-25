@@ -1,0 +1,285 @@
+// PROVISIONAL TEXT. Every sentence here is a placeholder for the first playable scene and
+// will be rewritten by the author. Entries are keyed by the stable ids of ./first-scene.
+
+import type { OutcomeReason } from '../expedition';
+import type { Locale } from '../messages';
+
+type Named = { readonly name: string; readonly description: string };
+
+export type Texts = {
+  readonly ui: Readonly<Record<UiKey, string>>;
+  readonly chapters: Readonly<
+    Record<string, { readonly title: string; readonly intro: readonly string[]; readonly objective: string }>
+  >;
+  /** `risk` states the danger of the route in words. */
+  readonly routes: Readonly<Record<string, Named & { readonly risk: string }>>;
+  readonly preparations: Readonly<Record<string, Named>>;
+  readonly encounters: Readonly<Record<string, string>>;
+  readonly combatants: Readonly<Record<string, string>>;
+  readonly items: Readonly<Record<string, Named>>;
+  /** `fragment` is the story fragment the clue unlocks. */
+  readonly clues: Readonly<Record<string, { readonly name: string; readonly fragment: string }>>;
+  readonly reasons: Readonly<Record<OutcomeReason, string>>;
+};
+
+export type UiKey =
+  | 'begin'
+  | 'routesHeading'
+  | 'routesHint'
+  | 'routesLegend'
+  | 'risk'
+  | 'explored'
+  | 'chooseRoute'
+  | 'clues'
+  | 'preparationHeading'
+  | 'preparationHint'
+  | 'preparationLegend'
+  | 'noPreparation'
+  | 'noPreparationDescription'
+  | 'depart'
+  | 'back'
+  | 'combatHeading'
+  | 'combatHint'
+  | 'skip'
+  | 'party'
+  | 'enemies'
+  | 'health'
+  | 'fallen'
+  | 'encounter'
+  | 'ambush'
+  | 'encounterWon'
+  | 'encounterLost'
+  | 'attack'
+  | 'criticalAttack'
+  | 'victory'
+  | 'defeat'
+  | 'resultHeading'
+  | 'item'
+  | 'clue'
+  | 'fragmentHeading'
+  | 'nothingGained'
+  | 'decisionHeading'
+  | 'takeOther'
+  | 'returnToCrossing';
+
+const en: Texts = {
+  ui: {
+    begin: 'Go to the crossing',
+    routesHeading: 'Choose a path',
+    routesHint: 'Each path meets a different danger and brings back something different.',
+    routesLegend: 'Paths',
+    risk: 'Risk',
+    explored: 'Already walked',
+    chooseRoute: 'Take this path',
+    clues: 'Clues so far',
+    preparationHeading: 'Prepare',
+    preparationHint: 'You have time for one preparation. After that the party fights on its own.',
+    preparationLegend: 'Preparations',
+    noPreparation: 'Leave as you are',
+    noPreparationDescription: 'No time lost. Nothing gained.',
+    depart: 'Set out',
+    back: 'Back to the paths',
+    combatHeading: 'The expedition',
+    combatHint: 'The party fights by itself. Watch, or skip to the outcome.',
+    skip: 'Skip to the outcome',
+    party: 'Your party',
+    enemies: 'Against you',
+    health: '{health} of {max} health',
+    fallen: 'fallen',
+    encounter: 'Ahead: {encounter}.',
+    ambush: 'They have not seen you. You strike first.',
+    encounterWon: 'The way is clear.',
+    encounterLost: 'The party falls back.',
+    attack: '{actor} strikes {target} for {damage}.',
+    criticalAttack: '{actor} strikes {target} hard, for {damage}.',
+    victory: 'The party returns with what it found.',
+    defeat: 'The party is driven back down.',
+    resultHeading: 'Aftermath',
+    item: 'Item',
+    clue: 'Clue',
+    fragmentHeading: 'What it tells you',
+    nothingGained: 'You carry nothing back but the way down.',
+    decisionHeading: 'What now?',
+    takeOther: 'Take the other path: {route}',
+    returnToCrossing: 'Return to the crossing',
+  },
+  chapters: {
+    arrival: {
+      title: 'Arrival',
+      intro: [
+        'You wake without a body. This is where souls gather when no new one would take them.',
+        'Above the crowd hangs a tower of a hundred floors, touching nothing. Somewhere on its first floor a bell is rung, and with each toll someone here forgets a name.',
+      ],
+      objective: 'Climb to the bell, learn who rings it, and come back with what you find.',
+    },
+  },
+  routes: {
+    'ash-stair': {
+      name: 'The Ash Stair',
+      description: 'The outer stair, open to the void. Only strays wander it. There is little up there worth taking.',
+      risk: 'Low. You will often strike first.',
+    },
+    'bell-gallery': {
+      name: 'The Bell Gallery',
+      description: 'Straight through the gallery to the bell itself. A sentry first, then the one who rings it.',
+      risk: 'High. Every blow lands harder, and you will be heard coming.',
+    },
+  },
+  preparations: {
+    'bind-wounds': { name: 'Bind what is left of you', description: 'The party endures more before it falls.' },
+    'whet-blades': { name: 'Whet the blades', description: 'Every strike of the party cuts deeper.' },
+    'wax-ears': { name: 'Stop your ears with wax', description: 'Every blow against the party lands softer.' },
+  },
+  encounters: {
+    'stair-strays': 'strays on the stair',
+    'gallery-sentry': 'a sentry in the gallery',
+    'bell-ringer': 'the Bell-ringer',
+  },
+  combatants: {
+    traveller: 'The Traveller',
+    elf: 'The Elf',
+    'stray-soul': 'Stray soul',
+    'stair-goblin': 'Stair goblin',
+    'gallery-goblin': 'Gallery sentry',
+    'bell-ringer': 'The Bell-ringer',
+  },
+  items: {
+    'dull-lantern': { name: 'Dull lantern', description: 'It lights very little, but it lights hands.' },
+    'cracked-clapper': { name: 'Cracked clapper', description: 'Heavy, cold, and never made of metal.' },
+  },
+  clues: {
+    'rope-burns': {
+      name: 'Rope burns',
+      fragment:
+        'By the lantern you see the same burn across every palm in the crowd. Each of them has rung the bell. None remembers being asked to stop.',
+    },
+    'first-toll': {
+      name: 'The first toll',
+      fragment:
+        'A number is cut into the clapper: one of one hundred. The Bell-ringer was not guarding the bell. He was guarding the stair behind it.',
+    },
+  },
+  reasons: {
+    'ambush-succeeded': 'They never saw you coming, and the first blows were yours.',
+    'preparation-held': 'What you prepared before leaving held when it mattered.',
+    'party-outlasted': 'Nothing clever. You simply stayed standing longer than they did.',
+    'route-too-dangerous': 'This path hits harder than the party could take.',
+    'party-overwhelmed': 'There was more against you than you had to give.',
+    unprepared: 'You left with nothing prepared, and it showed.',
+  },
+};
+
+const es: Texts = {
+  ui: {
+    begin: 'Ir al cruce',
+    routesHeading: 'Elige un camino',
+    routesHint: 'Cada camino encuentra un peligro distinto y trae de vuelta algo distinto.',
+    routesLegend: 'Caminos',
+    risk: 'Riesgo',
+    explored: 'Ya recorrido',
+    chooseRoute: 'Tomar este camino',
+    clues: 'Pistas hasta ahora',
+    preparationHeading: 'Prepárate',
+    preparationHint: 'Tienes tiempo para una sola preparación. Después, el grupo pelea por su cuenta.',
+    preparationLegend: 'Preparaciones',
+    noPreparation: 'Partir tal como estás',
+    noPreparationDescription: 'No pierdes tiempo. No ganas nada.',
+    depart: 'Partir',
+    back: 'Volver a los caminos',
+    combatHeading: 'La expedición',
+    combatHint: 'El grupo pelea solo. Observa, o salta al desenlace.',
+    skip: 'Saltar al desenlace',
+    party: 'Tu grupo',
+    enemies: 'Contra ti',
+    health: '{health} de {max} de salud',
+    fallen: 'caído',
+    encounter: 'Adelante: {encounter}.',
+    ambush: 'No te han visto. Golpeas primero.',
+    encounterWon: 'El paso queda libre.',
+    encounterLost: 'El grupo retrocede.',
+    attack: '{actor} golpea a {target} y le quita {damage}.',
+    criticalAttack: '{actor} golpea con fuerza a {target} y le quita {damage}.',
+    victory: 'El grupo regresa con lo que encontró.',
+    defeat: 'El grupo es empujado de vuelta abajo.',
+    resultHeading: 'Lo que queda',
+    item: 'Objeto',
+    clue: 'Pista',
+    fragmentHeading: 'Lo que te revela',
+    nothingGained: 'No traes nada de vuelta, salvo el camino de bajada.',
+    decisionHeading: '¿Y ahora?',
+    takeOther: 'Tomar el otro camino: {route}',
+    returnToCrossing: 'Volver al cruce',
+  },
+  chapters: {
+    arrival: {
+      title: 'Llegada',
+      intro: [
+        'Despiertas sin cuerpo. Aquí se reúnen las almas que ningún cuerpo nuevo quiso recibir.',
+        'Sobre la multitud cuelga una torre de cien pisos que no toca nada. En algún lugar de su primer piso alguien tañe una campana, y con cada toque alguien aquí olvida un nombre.',
+      ],
+      objective: 'Sube hasta la campana, averigua quién la tañe y vuelve con lo que encuentres.',
+    },
+  },
+  routes: {
+    'ash-stair': {
+      name: 'La Escalera de Ceniza',
+      description:
+        'La escalera exterior, abierta al vacío. Solo la recorren extraviados. Arriba hay poco que valga la pena.',
+      risk: 'Bajo. A menudo golpearás primero.',
+    },
+    'bell-gallery': {
+      name: 'La Galería de la Campana',
+      description: 'Directo por la galería hasta la campana misma. Primero un centinela; después, quien la tañe.',
+      risk: 'Alto. Cada golpe pega más fuerte, y te oirán llegar.',
+    },
+  },
+  preparations: {
+    'bind-wounds': { name: 'Venda lo que queda de ti', description: 'El grupo aguanta más antes de caer.' },
+    'whet-blades': { name: 'Afila las hojas', description: 'Cada golpe del grupo corta más hondo.' },
+    'wax-ears': { name: 'Tápate los oídos con cera', description: 'Cada golpe contra el grupo pega más suave.' },
+  },
+  encounters: {
+    'stair-strays': 'extraviados en la escalera',
+    'gallery-sentry': 'un centinela en la galería',
+    'bell-ringer': 'el Campanero',
+  },
+  combatants: {
+    traveller: 'El Viajero',
+    elf: 'El Elfo',
+    'stray-soul': 'Alma extraviada',
+    'stair-goblin': 'Goblin de la escalera',
+    'gallery-goblin': 'Centinela de la galería',
+    'bell-ringer': 'El Campanero',
+  },
+  items: {
+    'dull-lantern': { name: 'Farol opaco', description: 'Alumbra muy poco, pero alumbra manos.' },
+    'cracked-clapper': { name: 'Badajo agrietado', description: 'Pesado, frío, y nunca fue de metal.' },
+  },
+  clues: {
+    'rope-burns': {
+      name: 'Quemaduras de cuerda',
+      fragment:
+        'A la luz del farol ves la misma quemadura en cada palma de la multitud. Todos han tañido la campana. Ninguno recuerda que le pidieran parar.',
+    },
+    'first-toll': {
+      name: 'El primer toque',
+      fragment:
+        'El badajo lleva un número grabado: uno de cien. El Campanero no custodiaba la campana. Custodiaba la escalera que hay detrás.',
+    },
+  },
+  reasons: {
+    'ambush-succeeded': 'No te vieron llegar, y los primeros golpes fueron tuyos.',
+    'preparation-held': 'Lo que preparaste antes de partir resistió cuando hizo falta.',
+    'party-outlasted': 'Nada ingenioso. Simplemente seguiste en pie más tiempo que ellos.',
+    'route-too-dangerous': 'Este camino golpea más fuerte de lo que el grupo podía soportar.',
+    'party-overwhelmed': 'Había más en tu contra de lo que tenías para dar.',
+    unprepared: 'Partiste sin preparar nada, y se notó.',
+  },
+};
+
+export const texts: Readonly<Record<Locale, Texts>> = { en, es };
+
+/** Replaces `{name}` placeholders in a text with the given values. */
+export function fill(template: string, values: Readonly<Record<string, number | string>>): string {
+  return template.replaceAll(/\{(\w+)\}/g, (placeholder, name: string) => String(values[name] ?? placeholder));
+}
