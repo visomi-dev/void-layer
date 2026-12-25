@@ -14,7 +14,8 @@ for (const locale of ['en', 'es']) {
 
         await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
 
-        await page.goto(`/${locale}/`);
+        // The privacy page keeps the shared header; the home page has its own language link.
+        await page.goto(`/${locale}/privacy/`);
 
         const header = page.locator('[data-site-header]');
         const language = header.locator('[data-language-switcher]');
@@ -42,7 +43,7 @@ for (const locale of ['en', 'es']) {
 
         await expect(language).toHaveAttribute('hreflang', destination);
 
-        await expect(language).toHaveAttribute('href', `/${destination}/`);
+        await expect(language).toHaveAttribute('href', `/${destination}/privacy/`);
 
         await expect(
           header
@@ -147,7 +148,7 @@ for (const locale of ['en', 'es']) {
 
         await page.keyboard.press('Enter');
 
-        await expect(page).toHaveURL(new RegExp(`/${destination}/$`));
+        await expect(page).toHaveURL(new RegExp(`/${destination}/privacy/$`));
 
         await expect(page.locator('html')).toHaveClass(theme === 'dark' ? 'dark' : '');
       });
@@ -206,7 +207,7 @@ for (const locale of ['en', 'es']) {
 test('keeps an explicit theme preference when changing language', area, async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
 
-  await page.goto('/en/');
+  await page.goto('/en/privacy/');
 
   await page.locator('[data-theme-switcher]').click();
 
@@ -214,7 +215,7 @@ test('keeps an explicit theme preference when changing language', area, async ({
 
   await page.locator('[data-language-switcher]').click();
 
-  await expect(page).toHaveURL(/\/es\/$/);
+  await expect(page).toHaveURL(/\/es\/privacy\/$/);
 
   await expect(page.locator('html')).toHaveClass('dark');
 });

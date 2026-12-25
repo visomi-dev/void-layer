@@ -15,30 +15,39 @@ for (const locale of ['en', 'es']) {
 
           await page.evaluate(() => document.fonts.ready);
 
-          const layouts = await page.locator('[data-cta-group]').evaluateAll((groups) =>
-            groups.map((group) => {
-              const [first, second] = [...group.children].map((element) => element.getBoundingClientRect());
-              const parent = group.getBoundingClientRect();
-              const sameRow = Math.abs(first.top - second.top) < 1;
+          // The home offers one action at a time: the hero and closing links to the game and the link to the code.
+          const layouts = await page
+            .getByRole('main')
+            .locator('a[href="/play/"], a[href="https://github.com/visomi-dev/void-layer"]')
+            .evaluateAll((actions) =>
+              actions.map((action) => {
+                const box = action.getBoundingClientRect();
+                const parent = action.parentElement!;
+                const bounds = parent.getBoundingClientRect();
+                const style = getComputedStyle(parent);
+                const left = bounds.left + Number.parseFloat(style.paddingLeft);
+                const right = bounds.right - Number.parseFloat(style.paddingRight);
 
-              return {
-                usableTargets: first.height >= 44 && second.height >= 44,
-                equalWidths: Math.abs(first.width - second.width) < 1,
-                fillsGroup: sameRow
-                  ? Math.abs(first.left - parent.left) < 1 && Math.abs(second.right - parent.right) < 1
-                  : Math.abs(first.width - parent.width) < 1 && Math.abs(second.width - parent.width) < 1,
-                fits: first.left >= parent.left && second.right <= parent.right + 1,
-                sameRow,
-              };
-            }),
-          );
+                return {
+                  hero: action.closest('section') === document.querySelector('main > section'),
+                  usableTarget: box.height >= 44 && box.width >= 44,
+                  fits: box.left >= left - 1 && box.right <= right + 1,
+                  fillsColumn: Math.abs(box.left - left) < 1 && Math.abs(box.right - right) < 1,
+                  startsColumn: Math.abs(box.left - left) < 1,
+                };
+              }),
+            );
 
-          expect(layouts.length).toBeGreaterThan(0);
+          expect(layouts).toHaveLength(3);
+          expect(layouts.filter((layout) => layout.hero)).toHaveLength(1);
 
           for (const layout of layouts) {
-            expect(layout.usableTargets).toBe(true);
+            expect(layout.usableTarget).toBe(true);
             expect(layout.fits).toBe(true);
-            expect(width < 640 ? layout.equalWidths && layout.fillsGroup : layout.sameRow).toBe(true);
+
+            if (layout.hero) {
+              expect(width < 640 ? layout.fillsColumn : layout.startsColumn).toBe(true);
+            }
           }
 
           await page.screenshot({

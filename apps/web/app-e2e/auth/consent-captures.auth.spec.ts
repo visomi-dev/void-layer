@@ -32,7 +32,13 @@ async function capture(page: Page, info: TestInfo, name: string) {
   await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
 }
 
-async function verifyPlacement(page: Page, card: Locator, viewport: typeof desktop, inWorkspace: boolean) {
+async function verifyPlacement(
+  page: Page,
+  card: Locator,
+  viewport: typeof desktop,
+  inWorkspace: boolean,
+  side: 'left' | 'right' = 'left',
+) {
   const pinned = viewport === desktop && !inWorkspace;
 
   await expect(card).toHaveCSS('position', pinned ? 'fixed' : 'static');
@@ -42,7 +48,8 @@ async function verifyPlacement(page: Page, card: Locator, viewport: typeof deskt
 
     const box = await card.boundingBox();
 
-    expect(box?.x).toBe(16);
+    // The website home keeps its hero text on the left, so the card takes the right corner there.
+    expect(side === 'left' ? box?.x : desktop.width - box!.x - box!.width).toBe(16);
     expect(box?.y).toBeGreaterThan(desktop.height * 0.7);
     expect(box?.width).toBeLessThanOrEqual(320);
   }
@@ -144,7 +151,13 @@ for (const surface of surfaces) {
 
       await expect(purpose).toHaveAttribute('href', surface.name === 'website' ? policy : sitePage(policy));
 
-      await verifyPlacement(page, card, appearance.viewport, surface.name === 'app');
+      await verifyPlacement(
+        page,
+        card,
+        appearance.viewport,
+        surface.name === 'app',
+        surface.name === 'website' ? 'right' : 'left',
+      );
 
       await capture(page, info, captureName);
 
@@ -400,7 +413,13 @@ for (const surface of surfaces.slice(0, 2)) {
 
         await expect(confirmation.locator(':focus')).toHaveCount(0);
 
-        await verifyPlacement(page, confirmation, appearance.viewport, surface.name === 'app');
+        await verifyPlacement(
+          page,
+          confirmation,
+          appearance.viewport,
+          surface.name === 'app',
+          surface.name === 'website' ? 'right' : 'left',
+        );
 
         const name = `consent-confirmation-${surface.name}-${appearance.name}`;
 

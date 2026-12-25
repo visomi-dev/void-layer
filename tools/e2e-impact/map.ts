@@ -182,6 +182,7 @@ export const sourceTags = {
   'apps/web/gateway/src/assets/**': ['@gateway'],
   'apps/web/gateway/src/{api-module,page-errors}*.ts': ['@telemetry'],
   'apps/web/site/src/{components,scripts}/**': ['@site', '@site-pages'],
+  'apps/web/site/src/assets/**': ['@site', '@site-pages'],
   'apps/web/site/src/pages/{index.astro,*/{index,_architecture,_docs}.astro}': ['@site-pages'],
   'apps/web/site/src/pages/manifest.webmanifest.ts': ['@site'],
   'apps/web/site/src/pages/{404.astro,500.astro,*/{foundations,button,ui}.astro,*/{system-errors,ui}/**}': ['@site'],

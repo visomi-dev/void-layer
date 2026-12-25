@@ -8,32 +8,56 @@ const area = { tag: ['@site-pages', '@i18n', '@gateway'] };
 const templateRoutes = ['docs/', 'architecture/', 'blog/', 'blog/rss.xml', 'blog/page/2/'];
 const templatePosts = ['/en/blog/introducing-visomi-stack/', '/es/blog/presentacion-de-visomi-stack/'];
 const catalogRoutes = ['ui/', 'ui/shell/', 'foundations/', 'button/'];
+const home = {
+  en: {
+    title: 'Void Layer: a story-driven RPG with automatic combat',
+    description:
+      'A story-driven browser RPG. Choose the route, ready your party, and watch them fight for you. Play the first scene with no download or sign-up.',
+    headline: 'You are reborn before a hundred-floor tower',
+    play: 'Play the first scene',
+    language: 'Español',
+  },
+  es: {
+    title: 'Void Layer: RPG narrativo de combate automático',
+    description:
+      'RPG narrativo para navegador. Elige la ruta, prepara a tu grupo y mira cómo pelea por ti. Juega la primera escena, sin descargas ni registro.',
+    headline: 'Renaces frente a una torre de cien pisos',
+    play: 'Jugar la primera escena',
+    language: 'English',
+  },
+} as const;
+const phones = [
+  { width: 320, height: 568 },
+  { width: 360, height: 640 },
+  { width: 390, height: 844 },
+  { width: 430, height: 932 },
+];
 
-for (const locale of ['en', 'es']) {
+for (const locale of ['en', 'es'] as const) {
   test(`the ${locale} home presents Void Layer and links to the game on a phone`, area, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
 
     await page.goto(`/${locale}/`);
 
     const heading = page.getByRole('heading', { level: 1 });
-    const headline =
-      locale === 'en'
-        ? 'A tower of 100 floors that holds a whole world'
-        : 'Una torre de 100 pisos que guarda un mundo entero';
+    const { headline } = home[locale];
 
     await expect(heading).toHaveCount(1);
 
     await expect(heading).toBeVisible();
 
-    await expect(heading).toHaveAccessibleName(`Void Layer ${headline}`);
+    await expect(heading).toHaveAccessibleName(headline);
 
-    await expect(heading.getByRole('img', { name: 'Void Layer', exact: true })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('img', { name: 'Void Layer', exact: true })).toBeVisible();
 
-    await expect(page).toHaveTitle(/ · Void Layer$/);
+    await expect(page).toHaveTitle(home[locale].title);
 
-    const play = page
-      .getByRole('main')
-      .getByRole('link', { name: locale === 'en' ? 'Play the prototype' : 'Jugar el prototipo', exact: true });
+    // The hero and the closing section both offer the game.
+    const offers = page.getByRole('main').getByRole('link', { name: home[locale].play, exact: true });
+
+    await expect(offers).toHaveCount(2);
+
+    const play = offers.first();
 
     await expect(play).toBeVisible();
 
@@ -43,7 +67,10 @@ for (const locale of ['en', 'es']) {
 
     expect(target?.height).toBeGreaterThanOrEqual(44);
 
-    await expect(page.getByRole('main').locator('a[href="https://github.com/visomi-dev/void-layer"]')).toHaveCount(2);
+    // One link in the progress section and one in the footer.
+    await expect(page.getByRole('main').locator('a[href="https://github.com/visomi-dev/void-layer"]')).toHaveCount(1);
+
+    await expect(page.locator('a[href="https://github.com/visomi-dev/void-layer"]')).toHaveCount(2);
 
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
@@ -88,8 +115,10 @@ for (const locale of ['en', 'es']) {
     expect(html).toContain(`<link rel="alternate" hreflang="es" href="${origin}/es/">`);
     expect(html).toContain(`<link rel="alternate" hreflang="x-default" href="${origin}/en/">`);
     expect(html).toContain('<meta property="og:site_name" content="Void Layer">');
-    expect(html).toMatch(/<meta property="og:title" content="[^"]+ · Void Layer">/);
-    expect(html).toMatch(/<meta name="description" content="Void Layer [^"]+">/);
+    expect(html).toContain(`<title>${home[locale].title}</title>`);
+    expect(html).toContain(`<meta property="og:title" content="${home[locale].title}">`);
+    expect(html).toContain(`<meta name="description" content="${home[locale].description}">`);
+    expect(html).toContain(`<meta property="og:description" content="${home[locale].description}">`);
     expect(html).toMatch(new RegExp(`<meta property="og:image" content="${origin}/[^"]+\\.png">`));
     expect(html).not.toContain('name="robots"');
     expect(html).not.toMatch(/visomi[- ]stack/i);
@@ -131,7 +160,7 @@ for (const locale of ['en', 'es']) {
     }
   });
 
-  test(`the ${locale} homepage keeps theme, language and error reporting scripts small`, area, async ({ page }) => {
+  test(`the ${locale} homepage keeps its scripts small and the privacy page switches theme`, area, async ({ page }) => {
     const scripts: Promise<number>[] = [];
     const errors: string[] = [];
 
@@ -155,6 +184,11 @@ for (const locale of ['en', 'es']) {
     expect(sizes).toHaveLength(2);
     expect(sizes.reduce((total, size) => total + size, 0)).toBeLessThan(initialScriptBudget);
     expect(errors).toEqual([]);
+
+    // The home page has one approved palette; the theme control lives on the pages that keep the shared header.
+    await expect(page.locator('[data-theme-switcher]')).toHaveCount(0);
+
+    await page.goto(`/${locale}/privacy/`);
 
     const switcher = page.getByRole('button', { name: locale === 'en' ? 'Dark theme' : 'Tema oscuro', exact: true });
 
@@ -230,9 +264,9 @@ test('the game link and locale changes work without JavaScript', area, async ({ 
         .getByRole('link', { name: 'Español', exact: true }),
     ).toHaveAttribute('hreflang', 'es');
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(/^Void Layer /);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(home.en.headline);
 
-    const play = page.getByRole('main').getByRole('link', { name: 'Play the prototype', exact: true });
+    const play = page.getByRole('main').getByRole('link', { name: home.en.play, exact: true }).first();
 
     await play.focus();
 
@@ -328,9 +362,16 @@ for (const width of [320, 360, 768, 1440]) {
       for (const route of ['', 'privacy/']) {
         await page.goto(`/es/${route}`);
 
-        await selectTheme(page, theme);
+        // The home page has one approved palette and no theme control.
+        if (route) {
+          await selectTheme(page, theme);
 
-        await expect(page.locator('html')).toHaveClass(theme === 'dark' ? 'dark' : '');
+          await expect(page.locator('html')).toHaveClass(theme === 'dark' ? 'dark' : '');
+        } else {
+          await expect(page.locator('[data-theme-switcher]')).toHaveCount(0);
+
+          await expect(page.locator('html')).toHaveClass('');
+        }
 
         await page.evaluate(() => document.fonts.ready);
 
@@ -352,10 +393,11 @@ for (const width of [320, 360, 768, 1440]) {
   }
 }
 
-test('home text retains readable contrast in both themes', area, async ({ page }) => {
+test('shared page text retains readable contrast in both themes', area, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 
-  await page.goto('/en/');
+  // The privacy page keeps the shared header and footer in both themes.
+  await page.goto('/en/privacy/');
 
   for (const theme of ['light', 'dark']) {
     await selectTheme(page, theme);
@@ -410,3 +452,209 @@ test('home text retains readable contrast in both themes', area, async ({ page }
     expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+test('home text on plain surfaces retains readable contrast', area, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
+  await page.goto('/en/');
+
+  // The hero, its header and the combat heading sit on painted artwork that computed colors cannot describe.
+  const failures = await page
+    .locator('main > section:not(:first-child), footer')
+    .evaluateAll((regions) => {
+      const canvas = document.createElement('canvas');
+
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+
+      if (!context) {
+        throw new Error('Canvas context unavailable');
+      }
+
+      const paint = (color: string) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+
+        return [...context.getImageData(0, 0, 1, 1).data];
+      };
+      const luminance = (color: string) =>
+        paint(color)
+          .slice(0, 3)
+          .map((channel) => channel / 255)
+          .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+          .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0);
+
+      // The nearest painted ancestor is a flat color or a gradient; a gradient counts as each of its opaque stops.
+      const surfaces = (element: Element): string[] => {
+        for (let node: Element | null = element; node; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          const stops = style.backgroundImage.includes('gradient')
+            ? (style.backgroundImage.match(/rgba?\([^)]+\)/g) ?? []).filter((stop) => paint(stop)[3] === 255)
+            : [];
+
+          if (stops.length > 0) {
+            return stops;
+          }
+
+          if (paint(style.backgroundColor)[3] === 255) {
+            return [style.backgroundColor];
+          }
+        }
+
+        return [];
+      };
+
+      return regions.flatMap((region) =>
+        [...region.querySelectorAll('h2:not(.combate > h2), h3, p, a, li, dt, dd, summary, small')]
+          .filter((element) => element.getClientRects().length > 0 && element.textContent.trim() !== '')
+          .map((element) => {
+            const style = getComputedStyle(element);
+            const size = Number.parseFloat(style.fontSize);
+            const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+            const foreground = luminance(style.color);
+            const ratios = surfaces(element).map((surface) => {
+              const background = luminance(surface);
+
+              return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+            });
+
+            return {
+              text: element.textContent.trim().slice(0, 40),
+              ratio: Math.min(...ratios),
+              needed: large ? 3 : 4.5,
+            };
+          }),
+      );
+    })
+    .then((samples) => {
+      expect(samples.length).toBeGreaterThan(40);
+
+      return samples.filter((sample) => sample.ratio < sample.needed);
+    });
+
+  expect(failures).toEqual([]);
+});
+
+for (const locale of ['en', 'es'] as const) {
+  const other = locale === 'en' ? 'es' : 'en';
+
+  for (const viewport of phones) {
+    test(
+      `the ${locale} hero offers the game clear of the privacy notice at ${viewport.width}x${viewport.height}`,
+      area,
+      async ({ page }) => {
+        await page.setViewportSize(viewport);
+
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+
+        await page.goto(`/${locale}/`);
+
+        const hero = page.getByRole('main').locator('section').first();
+        const play = hero.getByRole('link', { name: home[locale].play, exact: true });
+        const notice = page.locator('[data-consent="notice"]');
+
+        await expect(hero.getByRole('heading', { level: 1, name: home[locale].headline })).toBeVisible();
+
+        await expect(notice).toBeVisible();
+
+        await expect(play).toHaveAttribute('href', '/play/');
+
+        await page.evaluate(() => document.fonts.ready);
+
+        const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+        expect(fits).toBe(true);
+
+        await play.scrollIntoViewIfNeeded();
+
+        await expect(play).toBeInViewport({ ratio: 1 });
+
+        const target = await play.boundingBox();
+        const card = await notice.boundingBox();
+
+        expect(target!.height).toBeGreaterThanOrEqual(44);
+        expect(target!.x).toBeGreaterThanOrEqual(0);
+        expect(target!.x + target!.width).toBeLessThanOrEqual(viewport.width);
+
+        const apart =
+          card!.x >= target!.x + target!.width ||
+          card!.x + card!.width <= target!.x ||
+          card!.y >= target!.y + target!.height ||
+          card!.y + card!.height <= target!.y;
+
+        expect(apart).toBe(true);
+
+        // Nothing else is painted over the middle of the link.
+        const reachable = await play.evaluate((link) => {
+          const box = link.getBoundingClientRect();
+
+          return link.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+        });
+
+        expect(reachable).toBe(true);
+
+        await play.click();
+
+        await expect(page).toHaveURL(/\/play\/$/);
+      },
+    );
+  }
+
+  test(`the ${locale} hero stays clear of the floating privacy notice on a desktop`, area, async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+
+    await page.goto(`/${locale}/`);
+
+    const play = page.getByRole('main').getByRole('link', { name: home[locale].play, exact: true }).first();
+    const notice = page.locator('[data-consent="notice"]');
+
+    await expect(notice).toHaveCSS('position', 'fixed');
+
+    await expect(play).toBeInViewport({ ratio: 1 });
+
+    const target = await play.boundingBox();
+    const card = await notice.boundingBox();
+    const text = await page.getByRole('heading', { level: 1 }).boundingBox();
+
+    expect(card!.x).toBeGreaterThanOrEqual(target!.x + target!.width);
+    expect(card!.x).toBeGreaterThanOrEqual(text!.x + text!.width);
+  });
+
+  test(`the ${locale} language link opens the ${other} home`, area, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+
+    await page.goto(`/${locale}/`);
+
+    const language = page
+      .locator('[data-site-header]')
+      .getByRole('navigation', { name: locale === 'en' ? 'Language' : 'Idioma', exact: true })
+      .getByRole('link');
+
+    await expect(language).toHaveCount(1);
+
+    await expect(language).toHaveText(home[locale].language);
+
+    await expect(language).toHaveAttribute('href', `/${other}/`);
+
+    await expect(language).toHaveAttribute('hreflang', other);
+
+    await expect(language).toHaveAttribute('lang', other);
+
+    const target = await language.boundingBox();
+
+    expect(target!.width).toBeGreaterThanOrEqual(44);
+    expect(target!.height).toBeGreaterThanOrEqual(44);
+
+    await language.click();
+
+    await expect(page).toHaveURL(new RegExp(`/${other}/$`));
+
+    await expect(page.locator('html')).toHaveAttribute('lang', other);
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(home[other].headline);
+
+    await expect(page).toHaveTitle(home[other].title);
+  });
+}

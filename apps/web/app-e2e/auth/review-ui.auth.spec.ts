@@ -398,7 +398,8 @@ test('changes the synthetic Home chart and its accessible table in each locale',
 });
 
 test('gives the shared language icon room while preserving localized links', area, async ({ page }) => {
-  for (const path of [sitePage('/en/'), authPage('/en/sign-in/password')]) {
+  // The site's privacy page keeps the shared header; its home page has its own language link.
+  for (const path of [sitePage('/en/privacy/'), authPage('/en/sign-in/password')]) {
     await page.setViewportSize({ width: 768, height: 850 });
 
     await page.goto(path);
