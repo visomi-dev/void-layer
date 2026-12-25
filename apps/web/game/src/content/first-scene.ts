@@ -4,6 +4,13 @@
 
 import type { Chapter, Combatant } from '../expedition';
 
+/**
+ * Bump this whenever a number below or the expedition simulation changes. A saved result is
+ * computed again from its seed, so with other numbers the same seed could tell another
+ * outcome; a save from another revision reopens on the intro with its clues instead.
+ */
+export const CONTENT_REVISION = 1;
+
 export const startingParty: readonly Combatant[] = [
   { id: 'traveller', figureId: 'traveller', maxHealth: 30, attack: 8, defense: 2, speed: 5 },
   { id: 'elf', figureId: 'elf', maxHealth: 20, attack: 6, defense: 1, speed: 7 },

@@ -60,7 +60,14 @@ export type UiKey =
   | 'nothingGained'
   | 'decisionHeading'
   | 'takeOther'
-  | 'returnToCrossing';
+  | 'returnToCrossing'
+  | 'saveRejected'
+  | 'saveNotErased'
+  | 'startOver'
+  | 'startOverHeading'
+  | 'startOverWarning'
+  | 'startOverCancel'
+  | 'startOverConfirm';
 
 const en: Texts = {
   ui: {
@@ -102,6 +109,13 @@ const en: Texts = {
     decisionHeading: 'What now?',
     takeOther: 'Take the other path: {route}',
     returnToCrossing: 'Return to the crossing',
+    saveRejected: 'Your saved game could not be restored. A new game has started.',
+    saveNotErased: 'Your saved game could not be erased from this device. It may come back when you reopen the game.',
+    startOver: 'Start over',
+    startOverHeading: 'Start over?',
+    startOverWarning: 'Your progress and the clues you gathered will be erased from this device.',
+    startOverCancel: 'Keep playing',
+    startOverConfirm: 'Erase and start over',
   },
   chapters: {
     arrival: {
@@ -209,6 +223,14 @@ const es: Texts = {
     decisionHeading: '¿Y ahora?',
     takeOther: 'Tomar el otro camino: {route}',
     returnToCrossing: 'Volver al cruce',
+    saveRejected: 'No se pudo recuperar tu partida guardada. Empezó una partida nueva.',
+    saveNotErased:
+      'No se pudo borrar tu partida guardada de este dispositivo. Podría volver cuando abras el juego de nuevo.',
+    startOver: 'Empezar de nuevo',
+    startOverHeading: '¿Empezar de nuevo?',
+    startOverWarning: 'Tu avance y las pistas que reuniste se borrarán de este dispositivo.',
+    startOverCancel: 'Seguir jugando',
+    startOverConfirm: 'Borrar y empezar de nuevo',
   },
   chapters: {
     arrival: {
