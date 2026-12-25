@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { equipment, firstScene, skills, startingParty } from '../content/first-scene';
-import { simulateExpedition } from '../expedition';
+import { playExpedition, simulateExpedition } from '../expedition';
 import type { CombatEvent, ExpeditionResult, PartyLoadout } from '../expedition';
 import type { Journey } from '../expedition/journey';
 
@@ -17,7 +17,7 @@ function journeyOf(loadout: PartyLoadout, choice: Partial<Journey> = {}): Journe
     loadout,
     seed: 2,
     startedAt: 0,
-    durationMs: 1,
+    decisions: [],
     claimedAt: 1,
     ...choice,
   };
@@ -176,5 +176,33 @@ describe('loadout explanation', () => {
 
     expect(result.outcome).toBe('defeat');
     expect(explainLoadout(cast, journey, result)?.without).toBe('victory');
+  });
+
+  describe('when the player chose a turn', () => {
+    const loadout = [member('traveller', ['steady-guard']), member('elf', [], ['charm'])];
+    const chosen = { actorId: 'elf', action: 'attack', targetId: 'gallery-goblin' } as const;
+
+    it('still tells what each thing did, from the battle that was fought', () => {
+      const journey = journeyOf(loadout, { decisions: [chosen] });
+      const { result } = playExpedition(expeditionOf(cast, journey), journey.decisions, true);
+      const explanation = explainLoadout(cast, journey, result!);
+
+      expect(explanation?.effects.map(({ kind }) => kind)).toHaveLength(2);
+      expect(explanation?.effects[0]).toMatchObject({ memberId: 'traveller', skillId: 'steady-guard' });
+    });
+
+    it('claims nothing about the expedition without the loadout: there is none to compare with', () => {
+      const journey = journeyOf(loadout, { decisions: ['auto', chosen] });
+      const { result } = playExpedition(expeditionOf(cast, journey), [chosen], true);
+
+      expect(explainLoadout(cast, journey, result!)?.without).toBeNull();
+    });
+
+    it('compares as before when every turn on the record was left to the party', () => {
+      const journey = journeyOf(loadout, { decisions: ['auto', 'auto', 'auto'] });
+      const result = simulateExpedition(expeditionOf(cast, journey));
+
+      expect(explainLoadout(cast, journey, result)?.without).toBe('defeat');
+    });
   });
 });

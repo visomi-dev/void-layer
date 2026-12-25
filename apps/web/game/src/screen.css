@@ -248,13 +248,30 @@ h2:focus {
   min-height: 1.5rem;
 }
 
-.time-left {
-  font-variant-numeric: tabular-nums;
+/* The turn of the player: its heading takes focus on each turn, and is not a control. */
+.turn,
+.turn-choices {
+  display: grid;
+  gap: 0.5rem;
 }
 
-progress {
-  width: 100%;
-  accent-color: #caafff;
+.turn[hidden] {
+  display: none;
+}
+
+.turn h3:focus {
+  outline: none;
+}
+
+/* A skill says under its name who it acts on. */
+.turn-choices button {
+  display: grid;
+  gap: 0.25rem;
+  text-align: left;
+}
+
+.turn-choices .choice-details {
+  grid-column: auto;
 }
 
 .reward {

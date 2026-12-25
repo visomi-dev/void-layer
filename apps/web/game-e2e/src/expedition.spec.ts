@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { reopenOnFirstTurn, saveKey } from './saved-journey';
+
 // The seed fixes every expedition, so both routes are won with the first preparation.
 const sceneUrl = '/play/?seed=2';
-// A journey takes this long (mm:ss); the tests move the page clock instead of waiting.
-const journeyTime = '30:00';
 
 const languages = [
   {
@@ -20,13 +20,20 @@ const languages = [
       preparation: 'Prepare',
       firstPreparation: 'Bind what is left of you',
       depart: 'Set out',
-      away: 'The party is away',
-      backHeading: 'The party is back',
-      timeLeft: 'Time left: 30:00',
-      back: 'The expedition is back.',
-      receive: 'See what happened',
       combat: 'The expedition',
+      takeControl: 'Take control',
+      automatic: 'Automatic',
       skip: 'Skip to the outcome',
+      anyTurn: 'choose an action',
+      elfTurn: 'The Elf: choose an action',
+      travellerTurn: 'The Traveller: choose an action',
+      attackSoul: 'Attack Stray soul',
+      attackGoblin: 'Attack Stair goblin',
+      heavyStrike: 'Heavy strike',
+      traveller: 'The Traveller',
+      fallen: 'fallen',
+      strikeEffect: 'Heavy strike: The Traveller used it 1× and dealt 14 damage in total.',
+      spared: 'Without any of this',
       result: 'Aftermath',
       victory: 'The party returns with what it found.',
       reason: 'What you prepared before leaving held when it mattered.',
@@ -41,6 +48,7 @@ const languages = [
       loadout: ['Shield', 'Charm', 'Steady guard', 'Mend', 'Heavy strike'],
       // Who gets each of them on the second expedition, in the same order.
       carriers: ['Nobody', 'The Elf', 'The Traveller', 'Nobody', 'Nobody'],
+      enemies: 'Against you',
       loadoutHeading: 'What you took',
       guardEffect: 'Steady guard: The Traveller used it 3×. Guarded hits taken: 2, for 2 damage in total.',
       charmEffect: 'Charm: The Elf never needed it.',
@@ -60,13 +68,20 @@ const languages = [
       preparation: 'Prepárate',
       firstPreparation: 'Venda lo que queda de ti',
       depart: 'Partir',
-      away: 'El grupo está fuera',
-      backHeading: 'El grupo ha vuelto',
-      timeLeft: 'Tiempo restante: 30:00',
-      back: 'La expedición ha vuelto.',
-      receive: 'Ver qué pasó',
       combat: 'La expedición',
+      takeControl: 'Tomar el control',
+      automatic: 'Automático',
       skip: 'Saltar al desenlace',
+      anyTurn: 'elige una acción',
+      elfTurn: 'El Elfo: elige una acción',
+      travellerTurn: 'El Viajero: elige una acción',
+      attackSoul: 'Atacar: Alma extraviada',
+      attackGoblin: 'Atacar: Goblin de la escalera',
+      heavyStrike: 'Golpe fuerte',
+      traveller: 'El Viajero',
+      fallen: 'caído',
+      strikeEffect: 'Golpe fuerte: El Viajero usó esta habilidad 1× e hizo 14 de daño en total.',
+      spared: 'Sin nada de esto',
       result: 'Lo que queda',
       victory: 'El grupo regresa con lo que encontró.',
       reason: 'Lo que preparaste antes de partir resistió cuando hizo falta.',
@@ -79,6 +94,7 @@ const languages = [
       takeOther: 'Tomar el otro camino: La Galería de la Campana',
       loadout: ['Escudo', 'Amuleto', 'Guardia firme', 'Curar', 'Golpe fuerte'],
       carriers: ['Nadie', 'El Elfo', 'El Viajero', 'Nadie', 'Nadie'],
+      enemies: 'Contra ti',
       loadoutHeading: 'Lo que llevaste',
       guardEffect:
         'Guardia firme: El Viajero usó esta habilidad 3×. Golpes recibidos con guardia: 2, con 2 de daño en total.',
@@ -205,11 +221,6 @@ for (const { locale, lang, text } of languages) {
         const errors = collectErrors(page);
         const requests = collectRequests(page);
         const status = page.getByRole('status');
-        const start = new Date('2026-01-01T00:00:00Z');
-
-        // The page runs on a controlled clock, so the journeys can be waited out at once and
-        // the second combat can be frozen below.
-        await page.clock.install({ time: start });
 
         await page.goto(sceneUrl);
 
@@ -264,22 +275,13 @@ for (const { locale, lang, text } of languages) {
 
         await tabTo(page, 'button', text.depart, 'Enter');
 
-        // The party is away for a while; nothing can be received before it is back.
-        await expectStep(page, text.away);
-
-        await expect(page.getByRole('button', { name: text.receive })).toBeHidden();
-
-        await page.clock.fastForward(journeyTime);
-
-        await expect(status).toHaveText(text.back);
-
-        // The heading says so too, and keeps the focus it had.
-        await expectStep(page, text.backHeading);
-
-        await tabTo(page, 'button', text.receive, 'Enter');
-
-        // The combat runs by itself and ends in a few seconds.
+        // There is no wait: the party meets its first encounter at once. The battle starts in
+        // automatic, runs by itself and ends in a few seconds.
         await expectStep(page, text.combat);
+
+        await expect(page.getByRole('button', { name: text.takeControl })).toBeVisible();
+
+        await expect(page.getByRole('button', { name: text.automatic })).toBeHidden();
 
         await expect(page.getByRole('button', { name: text.skip })).toBeVisible();
 
@@ -314,21 +316,12 @@ for (const { locale, lang, text } of languages) {
           await select.selectOption({ label: text.carriers[index] });
         }
 
-        // With time stopped the combat cannot play itself out, so only Skip reaches the outcome.
-        await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
-
         await tabTo(page, 'button', text.depart, 'Enter');
 
-        await expectStep(page, text.away);
-
-        // The stopped clock shows the whole wait, and moves only when the test moves it.
-        await expect(page.getByText(text.timeLeft)).toBeVisible();
-
-        await page.clock.fastForward(journeyTime);
-
-        await tabTo(page, 'button', text.receive, 'Enter');
-
         await expectStep(page, text.combat);
+
+        // This battle is not watched: skipping leaves the rest of it to the party.
+        await tabTo(page, 'button', text.takeControl);
 
         await tabTo(page, 'button', text.skip, 'Enter');
 
@@ -363,6 +356,136 @@ for (const { locale, lang, text } of languages) {
 
         expect(errors).toEqual([]);
       });
+
+      test.describe('with a touch screen', () => {
+        test.use({ hasTouch: true });
+
+        test('takes control of a battle and hands it back', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+          const errors = collectErrors(page);
+          const status = page.getByRole('status');
+          const turn = (name: string) => page.getByRole('heading', { name, level: 3 });
+          const choice = (name: string) => page.getByRole('button', { name, exact: true });
+          const enemies = page.getByRole('list', { name: text.enemies }).getByRole('listitem');
+          const effects = page.getByRole('list', { name: text.loadoutHeading }).getByRole('listitem');
+          const decisions = [
+            { actorId: 'elf', action: 'attack', targetId: 'stair-goblin' },
+            { actorId: 'traveller', action: 'skill', skillId: 'heavy-strike' },
+          ];
+
+          await page.goto(sceneUrl);
+
+          await page.getByRole('button', { name: text.begin }).tap();
+
+          await page.getByRole('radio', { name: text.safeRoute, exact: true }).check();
+
+          await page.getByRole('button', { name: text.chooseRoute }).tap();
+
+          await page
+            .getByRole('combobox', { name: text.heavyStrike, exact: true })
+            .selectOption({ label: text.traveller });
+
+          await page.getByRole('button', { name: text.depart }).tap();
+
+          await expectStep(page, text.combat);
+
+          // The battle starts by itself. Taking control stops it on the next turn of the party,
+          // whichever that is by now; the turn is announced and takes the focus.
+          await choice(text.takeControl).tap();
+
+          await expect(turn(text.anyTurn)).toBeFocused();
+
+          await expect(status).toContainText(text.anyTurn);
+
+          await expect(choice(text.takeControl)).toBeHidden();
+
+          await expect(choice(text.automatic)).toBeVisible();
+
+          // From the first turn on, so that the choices below are the same on every run.
+          await reopenOnFirstTurn(page);
+
+          await expect(turn(text.elfTurn)).toBeVisible();
+
+          await expect(status).toContainText(text.elfTurn);
+
+          // Every choice is a native button, large enough for a finger.
+          const box = await choice(text.attackGoblin).boundingBox();
+
+          expect(box?.height).toBeGreaterThanOrEqual(44);
+
+          // By touch: the Elf attacks the enemy that was picked, the enemies answer by themselves.
+          await choice(text.attackGoblin).tap();
+
+          await expect(turn(text.travellerTurn)).toBeFocused();
+
+          await expect(status).toContainText(text.travellerTurn);
+
+          // By keyboard, from the heading of the turn: the attacks first, then the skill that is ready.
+          await tabTo(page, 'button', text.attackSoul);
+
+          await tabTo(page, 'button', text.attackGoblin);
+
+          await tabTo(page, 'button', text.heavyStrike, 'Enter');
+
+          // The strike fells its target; the Elf is next, with one enemy left to attack.
+          await expect(turn(text.elfTurn)).toBeFocused();
+
+          await expect(enemies.nth(1)).toContainText(text.fallen);
+
+          await expect(choice(text.attackGoblin)).toBeHidden();
+
+          await expect(choice(text.attackSoul)).toBeVisible();
+
+          // Each turn is saved as it is decided, with who decided it.
+          const underWay = await page.evaluate((key) => localStorage.getItem(key), saveKey);
+
+          expect(JSON.parse(underWay ?? '{}')).toMatchObject({
+            step: 'combat',
+            journey: { decisions, claimedAt: null },
+          });
+
+          // Back to automatic: the button that was pressed gives way to the other one, and the
+          // party finishes the battle by itself.
+          await choice(text.automatic).tap();
+
+          await expect(choice(text.takeControl)).toBeFocused();
+
+          await expectStep(page, text.result, 15_000);
+
+          await expect(status).toHaveText(text.victory);
+
+          await expect(effects).toHaveText([text.strikeEffect]);
+
+          await expect(page.getByText(text.reason)).toBeVisible();
+
+          // The player chose turns, so nothing is said about the same expedition without the skill.
+          await expect(page.getByText(text.spared)).toBeHidden();
+
+          await expect(page.getByText(text.safeClue)).toBeVisible();
+
+          const claimed = await page.evaluate((key) => localStorage.getItem(key), saveKey);
+
+          expect(JSON.parse(claimed ?? '{}')).toMatchObject({ step: 'result', clueIds: ['rope-burns'] });
+
+          // The reopened page fights the same battle again from the recorded decisions.
+          await page.reload();
+
+          await expect(page.getByRole('heading', { name: text.result, level: 2 })).toBeVisible();
+
+          await expect(status).toHaveText(text.victory);
+
+          await expect(effects).toHaveText([text.strikeEffect]);
+
+          await expect(page.getByText(text.spared)).toBeHidden();
+
+          await expect(page.getByText(text.safeClue)).toBeVisible();
+
+          const reopened = await page.evaluate((key) => localStorage.getItem(key), saveKey);
+
+          expect(reopened).toBe(claimed);
+
+          expect(errors).toEqual([]);
+        });
+      });
     });
   });
 }
@@ -374,9 +497,6 @@ test.describe('without a renderer', () => {
     await page.addInitScript(() => {
       HTMLCanvasElement.prototype.getContext = () => null;
     });
-
-    // The page runs on a controlled clock, so the journey can be waited out at once.
-    await page.clock.install();
 
     await page.goto(sceneUrl);
 
@@ -394,11 +514,7 @@ test.describe('without a renderer', () => {
 
     await page.getByRole('button', { name: 'Set out' }).click();
 
-    await expect(page.getByRole('heading', { name: 'The party is away', level: 2 })).toBeFocused();
-
-    await page.clock.fastForward(journeyTime);
-
-    await page.getByRole('button', { name: 'See what happened' }).click();
+    await expect(page.getByRole('heading', { name: 'The expedition', level: 2 })).toBeFocused();
 
     // Health is readable as text while the combat steps on its own.
     await expect(page.getByRole('list', { name: 'Your party' }).getByRole('listitem')).toHaveCount(2);

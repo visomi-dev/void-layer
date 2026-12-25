@@ -1,29 +1,49 @@
-// Pure state of the first scene: which step the player is on, the journey under way and how
-// much of the combat has been played back. No DOM, rendering, clock or randomness: the
-// current time arrives in the actions that need it.
+// Pure state of the first scene: which step the player is on, the journey under way, its battle
+// as far as it was decided and how much of it has been played back. No DOM, rendering, clock or
+// randomness: the current time arrives in the actions that need it.
+//
+// The battle is never the source of truth. It is computed from the journey (choices, loadout,
+// seed and decisions) every time the record changes, so the two cannot disagree.
 
-import { equip } from '../expedition';
-import type { CombatEvent, Combatant, ExpeditionInput, ExpeditionResult, PartyLoadout } from '../expedition';
-import { canStart, claim, start } from '../expedition/journey';
+import { equip, playExpedition } from '../expedition';
+import type { Battle, CombatEvent, Combatant, Decision, ExpeditionInput, PartyLoadout, Turn } from '../expedition';
+import { canStart, claim, decide, start } from '../expedition/journey';
 import type { Journey, JourneyChoice } from '../expedition/journey';
 
-/** `away`: the party has set out and is not back, or is back and has not been received yet. */
-export type Step = 'intro' | 'routes' | 'preparation' | 'away' | 'combat' | 'result';
+export type Step = 'intro' | 'routes' | 'preparation' | 'combat' | 'result';
+
+/** Who decides the turns of the party: the party itself, or the player. */
+export type Mode = 'auto' | 'manual';
+
+/** PROVISIONAL values of the battle as it is played on screen. Change them here only. */
+export const battleConfig = {
+  /** How a battle starts after setting out. The player may switch at any turn. */
+  startingMode: 'auto',
+  /**
+   * How a battle found under way is taken up again, on reopening the game or when another tab
+   * moved it on: it waits on the turn it was left at until the player acts or hands it back.
+   */
+  resumedMode: 'manual',
+  /** How long each action stays on screen before the next one is played. */
+  tickMs: 300,
+} as const satisfies { readonly startingMode: Mode; readonly resumedMode: Mode; readonly tickMs: number };
 
 export type SceneState = {
   readonly step: Step;
   readonly routeId: string | null;
   readonly preparationId: string | null;
   /**
-   * The expedition that set out: unclaimed while away, claimed from the moment it is received
-   * and for as long as its result is shown.
+   * The expedition that set out: unclaimed while its battle waits on a turn, claimed from the
+   * moment the battle is over and for as long as its result is shown.
    */
   readonly journey: Journey | null;
-  readonly result: ExpeditionResult | null;
-  /** Seed that produced `result`, kept so a saved game can compute the same result again. */
+  /** The battle of the journey as far as its decisions reach; `null` outside combat and result. */
+  readonly battle: Battle | null;
+  /** Seed that produced the battle, kept so a saved game can compute the same result again. */
   readonly seed: number | null;
   /** Number of combat events already played back. */
   readonly played: number;
+  readonly mode: Mode;
   /** Clues gathered so far, in the order they were found. */
   readonly clueIds: readonly string[];
 };
@@ -31,7 +51,7 @@ export type SceneState = {
 export type SceneAction =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
-  /** Sets out at `now`. The outcome is not decided here: it is computed when the party is received. */
+  /** Sets out at `now` and meets the first encounter at once: there is no wait. */
   | {
       readonly type: 'depart';
       readonly preparationId: string | null;
@@ -39,11 +59,16 @@ export type SceneAction =
       readonly seed: number;
       readonly now: number;
     }
-  /** Receives the party once it is back. `result` is the expedition simulated from the journey. */
-  | { readonly type: 'receive'; readonly now: number; readonly result: ExpeditionResult }
-  /** Plays back the next tick of the combat. */
-  | { readonly type: 'advance' }
-  | { readonly type: 'skip' }
+  /**
+   * Plays back the next tick of the battle. In automatic mode, once everything decided has
+   * been played, the party member whose turn it is acts by itself first.
+   */
+  | { readonly type: 'advance'; readonly now: number }
+  /** What the player chose for the turn the battle waits on. Refused when the turn does not offer it. */
+  | { readonly type: 'decide'; readonly decision: Exclude<Decision, 'auto'>; readonly now: number }
+  | { readonly type: 'set-mode'; readonly mode: Mode }
+  /** Leaves the rest of the battle to the party and shows its outcome. */
+  | { readonly type: 'skip'; readonly now: number }
   /** Goes back to the route choice, keeping the gathered clues. */
   | { readonly type: 'return' }
   /** Forgets everything and goes back to the intro. */
@@ -54,11 +79,38 @@ export const initialState: SceneState = {
   routeId: null,
   preparationId: null,
   journey: null,
-  result: null,
+  battle: null,
   seed: null,
   played: 0,
+  mode: battleConfig.startingMode,
   clueIds: [],
 };
+
+/** The chapter, the party before it takes anything, and the skills and items it may take. */
+export type Cast = Pick<ExpeditionInput, 'chapter' | 'equipment' | 'party' | 'skills'>;
+
+/** The expedition that a journey stands for: its choices and seed, fought with the loadout it took. */
+export function expeditionOf(cast: Cast, journey: JourneyChoice & { readonly seed: number }): ExpeditionInput {
+  const { routeId, preparationId, loadout, seed } = journey;
+
+  return { ...cast, party: equip(cast.party, loadout), routeId, preparationId, seed };
+}
+
+/**
+ * The battle that a journey records. Unclaimed, it waits on the turn after its last decision;
+ * claimed, it went on by itself from there to its end. Throws on a record that tells no battle:
+ * a decision its turn did not offer, or an unclaimed journey whose battle is already over.
+ */
+export function battleOf(cast: Cast, journey: Journey): Battle {
+  const claimed = journey.claimedAt !== null;
+  const battle = playExpedition(expeditionOf(cast, journey), journey.decisions, claimed);
+
+  if (battle.result && !claimed) {
+    throw new Error('Unclaimed journey with a finished battle');
+  }
+
+  return battle;
+}
 
 /** Events that share a tick belong to one action and are played back together. */
 function afterNextTick(events: readonly CombatEvent[], played: number): number {
@@ -72,68 +124,122 @@ function afterNextTick(events: readonly CombatEvent[], played: number): number {
   return next;
 }
 
-/** Moves the playback forward and ends the combat once every event has been played. */
+/** Moves the playback forward and ends the combat once every event of a finished battle has been played. */
 function playTo(state: SceneState, played: number): SceneState {
-  const { result } = state;
+  const { battle } = state;
 
-  if (!result || played < result.events.length) {
+  if (!battle?.result || played < battle.events.length) {
     return { ...state, played };
   }
 
-  const clueId = result.reward?.clueId;
+  const clueId = battle.result.reward?.clueId;
   const clueIds = clueId === undefined || state.clueIds.includes(clueId) ? state.clueIds : [...state.clueIds, clueId];
 
-  return { ...state, step: 'result', played: result.events.length, clueIds };
+  return { ...state, step: 'result', played: battle.events.length, clueIds };
+}
+
+/**
+ * A combat whose journey is claimed is decided, and only its playback is left: this is the
+ * state at the end of it, with the clue it earned. Any other state is returned as it came.
+ */
+export function settle(state: SceneState): SceneState {
+  return state.step === 'combat' && state.battle?.result ? playTo(state, state.battle.events.length) : state;
 }
 
 type ActionOf<Type extends SceneAction['type']> = Extract<SceneAction, { readonly type: Type }>;
 
-/** The party leaves on the chosen route, unless a journey already holds the only place. */
-function setOut(state: SceneState, { preparationId, loadout, seed, now }: ActionOf<'depart'>): SceneState {
+/** The party leaves on the chosen route and meets its first encounter, unless a journey holds the only place. */
+function setOut(state: SceneState, { preparationId, loadout, seed, now }: ActionOf<'depart'>, cast: Cast): SceneState {
   if (state.routeId === null || !canStart(state.journey ? [state.journey] : [])) {
     return state;
   }
 
   const journey = start({ routeId: state.routeId, preparationId, loadout }, seed, now);
 
-  return { ...state, step: 'away', preparationId, journey };
+  return {
+    ...state,
+    step: 'combat',
+    preparationId,
+    journey,
+    battle: battleOf(cast, journey),
+    seed,
+    played: 0,
+    mode: battleConfig.startingMode,
+  };
 }
 
-/** Claims the journey and starts the combat. Too early, or received already, nothing is due. */
-function receive(state: SceneState, { now, result }: ActionOf<'receive'>): SceneState {
+/**
+ * Records one more decision and fights on to the next turn of the party. The decision that
+ * ends the battle also claims the journey, in the same state, so the outcome is due once.
+ * A decision that the turn does not offer changes nothing.
+ */
+function record(state: SceneState, decision: Decision, now: number, cast: Cast): SceneState {
+  if (!state.journey || !state.battle?.turn || state.played < state.battle.events.length) {
+    return state;
+  }
+
+  try {
+    const decided = decide(state.journey, decision);
+    const battle = playExpedition(expeditionOf(cast, decided), decided.decisions, false);
+    const journey = battle.result ? claim(decided, now).journey : decided;
+
+    // The action just decided is shown at once.
+    return playTo({ ...state, journey, battle }, afterNextTick(battle.events, state.played));
+  } catch {
+    return state;
+  }
+}
+
+/** The rest of the battle is left to the party: the journey is claimed and its outcome shown. */
+function finish(state: SceneState, now: number, cast: Cast): SceneState {
   if (!state.journey) {
     return state;
   }
 
-  const { journey, resolved } = claim(state.journey, now);
+  const { journey } = claim(state.journey, now);
 
-  // Only the call that resolves the journey plays its combat, so its reward is earned once.
-  return resolved ? playTo({ ...state, step: 'combat', journey, seed: journey.seed, result }, 0) : state;
+  return settle({ ...state, journey, battle: battleOf(cast, journey) });
+}
+
+/**
+ * Plays back the next tick. Once everything decided is on screen, a party that fights by itself
+ * takes its turn first; in the hands of the player the battle waits instead.
+ */
+function advance(state: SceneState, now: number, cast: Cast): SceneState {
+  const events = state.battle?.events ?? [];
+
+  if (state.played < events.length) {
+    return playTo(state, afterNextTick(events, state.played));
+  }
+
+  return state.mode === 'auto' ? record(state, 'auto', now, cast) : state;
 }
 
 const stepsOf: Readonly<Record<SceneAction['type'], readonly Step[]>> = {
   begin: ['intro'],
   'choose-route': ['routes', 'result'],
   depart: ['preparation'],
-  receive: ['away'],
   advance: ['combat'],
+  decide: ['combat'],
+  'set-mode': ['combat'],
   skip: ['combat'],
   return: ['preparation', 'result'],
-  'start-over': ['routes', 'preparation', 'away', 'combat', 'result'],
+  'start-over': ['routes', 'preparation', 'combat', 'result'],
 };
 
-/** Returns the next state. An action that does not apply to the current step changes nothing. */
-export function reduce(state: SceneState, action: SceneAction): SceneState {
+/**
+ * Returns the next state. An action that does not apply to the current step changes nothing.
+ * `cast` is what the battles are fought with; the journey records only the choices.
+ */
+export function reduce(state: SceneState, action: SceneAction, cast: Cast): SceneState {
   if (!stepsOf[action.type].includes(state.step)) {
     return state;
   }
 
-  const events = state.result?.events ?? [];
-
   switch (action.type) {
     case 'begin':
     case 'return': {
-      return { ...state, step: 'routes', journey: null, result: null, seed: null, played: 0 };
+      return { ...state, step: 'routes', journey: null, battle: null, seed: null, played: 0 };
     }
     case 'choose-route': {
       return {
@@ -141,27 +247,49 @@ export function reduce(state: SceneState, action: SceneAction): SceneState {
         step: 'preparation',
         routeId: action.routeId,
         journey: null,
-        result: null,
+        battle: null,
         seed: null,
         played: 0,
       };
     }
     case 'depart': {
-      return setOut(state, action);
-    }
-    case 'receive': {
-      return receive(state, action);
+      return setOut(state, action, cast);
     }
     case 'advance': {
-      return playTo(state, afterNextTick(events, state.played));
+      return advance(state, action.now, cast);
+    }
+    case 'decide': {
+      return state.mode === 'manual' ? record(state, action.decision, action.now, cast) : state;
+    }
+    case 'set-mode': {
+      return { ...state, mode: action.mode };
     }
     case 'skip': {
-      return playTo(state, events.length);
+      return finish(state, action.now, cast);
     }
     case 'start-over': {
       return initialState;
     }
   }
+}
+
+/**
+ * The turn that waits for the player: the battle is in their hands, and everything decided so
+ * far has been played back. `null` while the party fights by itself or the playback is behind.
+ */
+export function turnToChoose(state: SceneState): Turn | null {
+  const { battle } = state;
+
+  return state.step === 'combat' && state.mode === 'manual' && battle?.turn && state.played === battle.events.length
+    ? battle.turn
+    : null;
+}
+
+/** Whether the combat goes on by itself: something is left to play back, or the party acts alone. */
+export function isPlaying(state: SceneState): boolean {
+  const { battle } = state;
+
+  return state.step === 'combat' && battle !== null && (state.played < battle.events.length || state.mode === 'auto');
 }
 
 type AttackEvent = Extract<CombatEvent, { type: 'attack' }>;
@@ -171,8 +299,9 @@ export type ActionEvent = Extract<CombatEvent, { type: 'attack' | 'healed' | 'sk
 
 /** The attack among the events that `after` played back beyond `before`, if there is one. */
 export function attackPlayed(before: SceneState, after: SceneState): AttackEvent | null {
-  const from = before.result === after.result ? before.played : 0;
-  const played = after.result?.events.slice(from, after.played) ?? [];
+  // A battle only ever gains events, so within a combat the playback continues from where it was.
+  const from = before.step === 'combat' ? before.played : 0;
+  const played = after.battle?.events.slice(from, after.played) ?? [];
 
   return played.find((event): event is AttackEvent => event.type === 'attack') ?? null;
 }
@@ -200,21 +329,16 @@ export type CombatSnapshot = {
    * alone. Empty until someone acts.
    */
   readonly lastAction: readonly ActionEvent[];
+  /**
+   * Every event since the party last acted in the current encounter, that action included: what
+   * a player who chooses the turns has not been told yet when the next one comes.
+   */
+  readonly sinceParty: readonly ActionEvent[];
 };
 
 /** Whether the rendered combatants are exactly these standings, in the same order. */
 export function sameRoster(renderedIds: readonly string[], standings: readonly Standing[]): boolean {
   return renderedIds.length === standings.length && standings.every(({ id }, index) => id === renderedIds[index]);
-}
-
-/** The chapter, the party before it takes anything, and the skills and items it may take. */
-export type Cast = Pick<ExpeditionInput, 'chapter' | 'equipment' | 'party' | 'skills'>;
-
-/** The expedition that a journey stands for: its choices and seed, fought with the loadout it took. */
-export function expeditionOf(cast: Cast, journey: JourneyChoice & { readonly seed: number }): ExpeditionInput {
-  const { routeId, preparationId, loadout, seed } = journey;
-
-  return { ...cast, party: equip(cast.party, loadout), routeId, preparationId, seed };
 }
 
 type EncounterStarted = Extract<CombatEvent, { type: 'encounter-started' }>;
@@ -239,24 +363,39 @@ const idle: Omit<CombatSnapshot, 'standings'> = {
   ended: null,
   lastAttack: null,
   lastAction: [],
+  sinceParty: [],
 };
+
+/** The last turn and the actions since the party last acted, once `event` has been played. */
+function withAction(
+  cast: Cast,
+  { lastAction, sinceParty }: Pick<CombatSnapshot, 'lastAction' | 'sinceParty'>,
+  event: ActionEvent,
+): Pick<CombatSnapshot, 'lastAction' | 'sinceParty'> {
+  // One turn is one tick, so an event on another tick starts the next turn.
+  const sameTurn = lastAction[0]?.tick === event.tick;
+  // A turn opens with what its actor does, so the first event of a tick names whose turn it is.
+  const partyTurn = !sameTurn && 'actorId' in event && cast.party.some(({ id }) => id === event.actorId);
+
+  return {
+    lastAction: sameTurn ? [...lastAction, event] : [event],
+    sinceParty: partyTurn ? [event] : [...sinceParty, event],
+  };
+}
 
 export function combatSnapshot(cast: Cast, state: SceneState): CombatSnapshot {
   // Outside the combat the party is shown as it would set out: unprepared and unharmed.
   // In the combat it has, from before the first event is played, the health it sets out with.
-  const first = state.result?.events.find((event): event is EncounterStarted => event.type === 'encounter-started');
+  const first = state.battle?.events.find((event): event is EncounterStarted => event.type === 'encounter-started');
   let party = cast.party.map((member) => standing(member, 'party', first?.roster));
   let enemies: Standing[] = [];
   let snapshot = idle;
   const setHealth = (event: { readonly targetId: string; readonly targetHealth: number }) => (target: Standing) =>
     target.id === event.targetId ? { ...target, health: event.targetHealth } : target;
 
-  for (const event of state.result?.events.slice(0, state.played) ?? []) {
+  for (const event of state.battle?.events.slice(0, state.played) ?? []) {
     if (isAction(event)) {
-      // One turn is one tick, so an event on another tick starts the next turn.
-      const sameTurn = snapshot.lastAction[0]?.tick === event.tick;
-
-      snapshot = { ...snapshot, lastAction: sameTurn ? [...snapshot.lastAction, event] : [event] };
+      snapshot = { ...snapshot, ...withAction(cast, snapshot, event) };
     }
 
     if (event.type === 'encounter-started') {

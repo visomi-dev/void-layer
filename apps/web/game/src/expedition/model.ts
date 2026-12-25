@@ -187,3 +187,37 @@ export type ExpeditionResult = {
 };
 
 export type SimulateExpedition = (input: ExpeditionInput) => ExpeditionResult;
+
+/**
+ * What was chosen for one turn of a party member. The record of an expedition holds one entry
+ * for each such turn, in the order they came:
+ * - `'auto'`: the member acted by itself, as it does in an expedition nobody steers.
+ * - `attack`: a basic attack on the enemy the player picked.
+ * - `skill`: one of the skills of the member, which finds its target by its own rule.
+ *
+ * `actorId` names whose turn the player believed it was; a record that disagrees with the
+ * battle it is replayed on is refused. Plain data that survives JSON unchanged.
+ */
+export type Decision =
+  | 'auto'
+  | { readonly actorId: string; readonly action: 'attack'; readonly targetId: string }
+  | { readonly actorId: string; readonly action: 'skill'; readonly skillId: string };
+
+/** The turn of a party member that a battle waits on, and what may be chosen for it. */
+export type Turn = {
+  readonly tick: number;
+  readonly actorId: string;
+  /** The enemies still standing, in the order of the encounter. */
+  readonly targetIds: readonly string[];
+  /** The skills of the actor that are rested and have someone to act on, in its own order. */
+  readonly skillIds: readonly string[];
+};
+
+/**
+ * An expedition played as far as its decisions reach: either it waits on the turn of a party
+ * member, or it is over and has its result.
+ */
+export type Battle = {
+  /** Everything that happened so far, ordered by tick. The whole expedition once it is over. */
+  readonly events: readonly CombatEvent[];
+} & ({ readonly turn: Turn; readonly result: null } | { readonly turn: null; readonly result: ExpeditionResult });

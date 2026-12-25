@@ -61,14 +61,14 @@ export type UiKey =
   | 'tooManyEquipment'
   | 'depart'
   | 'back'
-  | 'awayHeading'
-  | 'backHeading'
-  | 'timeLeft'
-  | 'journeyProgress'
-  | 'journeyBack'
-  | 'receive'
   | 'combatHeading'
   | 'combatHint'
+  // PROVISIONAL labels of the two ways to fight and of what a turn offers.
+  | 'takeControl'
+  | 'automatic'
+  | 'turnHeading'
+  | 'turnWaiting'
+  | 'attackTarget'
   | 'skip'
   | 'party'
   | 'enemies'
@@ -137,7 +137,7 @@ const en: Texts = {
     chooseRoute: 'Take this path',
     clues: 'Clues so far',
     preparationHeading: 'Prepare',
-    preparationHint: 'You have time for one preparation. After that the party fights on its own.',
+    preparationHint: 'You have time for one preparation before the party sets out.',
     preparationLegend: 'Preparations',
     noPreparation: 'Leave as you are',
     noPreparationDescription: 'No time lost. Nothing gained.',
@@ -150,14 +150,14 @@ const en: Texts = {
     tooManyEquipment: '{member} can carry at most {max} items.',
     depart: 'Set out',
     back: 'Back to the paths',
-    awayHeading: 'The party is away',
-    backHeading: 'The party is back',
-    timeLeft: 'Time left: {time}',
-    journeyProgress: 'Expedition progress',
-    journeyBack: 'The expedition is back.',
-    receive: 'See what happened',
     combatHeading: 'The expedition',
-    combatHint: 'The party fights by itself. Watch, or skip to the outcome.',
+    combatHint:
+      'The party fights by itself until you take control. You can switch at any turn, or skip to the outcome.',
+    takeControl: 'Take control',
+    automatic: 'Automatic',
+    turnHeading: '{actor}: choose an action',
+    turnWaiting: 'The others act.',
+    attackTarget: 'Attack {target}',
     skip: 'Skip to the outcome',
     party: 'Your party',
     enemies: 'Against you',
@@ -179,7 +179,7 @@ const en: Texts = {
     effectStrike: '{skill}: {member} used it {uses}× and dealt {damage} damage in total.',
     effectHeal: '{skill}: {member} used it {uses}× and restored {amount} health in total.',
     effectGuard: '{skill}: {member} used it {uses}×. Guarded hits taken: {hits}, for {damage} damage in total.',
-    effectSkillUnused: '{skill}: {member} never got to use it.',
+    effectSkillUnused: '{skill}: {member} never used it.',
     effectWarded: '{item}: it left {member} standing at 1 health after a hit that would have been the last.',
     effectWardUnused: '{item}: {member} never needed it.',
     effectCarried: '{item}: {member} carried it for the whole expedition.',
@@ -313,7 +313,7 @@ const es: Texts = {
     chooseRoute: 'Tomar este camino',
     clues: 'Pistas hasta ahora',
     preparationHeading: 'Prepárate',
-    preparationHint: 'Tienes tiempo para una sola preparación. Después, el grupo pelea por su cuenta.',
+    preparationHint: 'Tienes tiempo para una sola preparación antes de que el grupo parta.',
     preparationLegend: 'Preparaciones',
     noPreparation: 'Partir tal como estás',
     noPreparationDescription: 'No pierdes tiempo. No ganas nada.',
@@ -326,14 +326,14 @@ const es: Texts = {
     tooManyEquipment: '{member} puede llevar como máximo {max} objetos.',
     depart: 'Partir',
     back: 'Volver a los caminos',
-    awayHeading: 'El grupo está fuera',
-    backHeading: 'El grupo ha vuelto',
-    timeLeft: 'Tiempo restante: {time}',
-    journeyProgress: 'Avance de la expedición',
-    journeyBack: 'La expedición ha vuelto.',
-    receive: 'Ver qué pasó',
     combatHeading: 'La expedición',
-    combatHint: 'El grupo pelea solo. Observa, o salta al desenlace.',
+    combatHint:
+      'El grupo pelea solo hasta que tomes el control. Puedes cambiar en cualquier turno, o saltar al desenlace.',
+    takeControl: 'Tomar el control',
+    automatic: 'Automático',
+    turnHeading: '{actor}: elige una acción',
+    turnWaiting: 'Actúan los demás.',
+    attackTarget: 'Atacar: {target}',
     skip: 'Saltar al desenlace',
     party: 'Tu grupo',
     enemies: 'Contra ti',
@@ -356,7 +356,7 @@ const es: Texts = {
     effectHeal: '{skill}: {member} usó esta habilidad {uses}× y devolvió {amount} de salud en total.',
     effectGuard:
       '{skill}: {member} usó esta habilidad {uses}×. Golpes recibidos con guardia: {hits}, con {damage} de daño en total.',
-    effectSkillUnused: '{skill}: {member} no llegó a usar esta habilidad.',
+    effectSkillUnused: '{skill}: {member} no usó esta habilidad.',
     effectWarded: '{item}: dejó a {member} en pie con 1 de salud tras un golpe que habría sido el último.',
     effectWardUnused: '{item}: {member} no llegó a necesitar este objeto.',
     effectCarried: '{item}: {member} llevó este objeto durante toda la expedición.',

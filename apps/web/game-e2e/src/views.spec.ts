@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import { reopenAfterTheWait, sceneUrl } from './saved-journey';
+import { sceneUrl } from './saved-journey';
 
 const languages = [
   {
@@ -21,10 +21,8 @@ const languages = [
       safeRoute: 'The Ash Stair',
       chooseRoute: 'Take this path',
       depart: 'Set out',
-      away: 'The party is away',
-      back: 'The party is back',
-      receive: 'See what happened',
       combat: 'The expedition',
+      automatic: 'Automatic',
       result: 'Aftermath',
       victory: 'The party returns with what it found.',
       safeItem: 'Dull lantern',
@@ -48,10 +46,8 @@ const languages = [
       safeRoute: 'La Escalera de Ceniza',
       chooseRoute: 'Tomar este camino',
       depart: 'Partir',
-      away: 'El grupo está fuera',
-      back: 'El grupo ha vuelto',
-      receive: 'Ver qué pasó',
       combat: 'La expedición',
+      automatic: 'Automático',
       result: 'Lo que queda',
       victory: 'El grupo regresa con lo que encontró.',
       safeItem: 'Farol opaco',
@@ -173,29 +169,30 @@ for (const { locale, text } of languages) {
 
       await page.getByRole('button', { name: text.depart }).click();
 
-      await expect(heading(page, text.away)).toBeFocused();
+      await expect(heading(page, text.combat)).toBeFocused();
 
-      // The party is away under another view, and the expeditions still show it.
+      // The battle is under way under another view, and the expeditions still show it.
       await viewButton(page, text.views, text.party).click();
 
       await expect(heading(page, text.party)).toBeFocused();
 
-      await expect(heading(page, text.away)).toBeHidden();
+      await expect(heading(page, text.combat)).toBeHidden();
 
       await viewButton(page, text.views, text.expeditions).click();
 
-      await expect(heading(page, text.away)).toBeFocused();
+      await expect(heading(page, text.combat)).toBeFocused();
 
-      await reopenAfterTheWait(page);
+      await viewButton(page, text.views, text.party).click();
 
-      // A reopened game starts on the expeditions, whatever view was open before.
-      await expect(heading(page, text.back)).toBeVisible();
+      await page.reload();
+
+      // A reopened game starts on the expeditions, whatever view was open before, and its
+      // battle waits there until it is handed back to the party.
+      await expect(heading(page, text.combat)).toBeVisible();
 
       await expect(viewButton(page, text.views, text.expeditions)).toHaveAttribute('aria-current', 'page');
 
-      await page.getByRole('button', { name: text.receive }).click();
-
-      await expect(heading(page, text.combat)).toBeFocused();
+      await page.getByRole('button', { name: text.automatic, exact: true }).click();
 
       // The combat plays on under the results, and its outcome is announced there too.
       await viewButton(page, text.views, text.results).click();

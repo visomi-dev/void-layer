@@ -1,6 +1,7 @@
 // How the loadout weighed on an expedition, read from what the simulation recorded: the events
-// say what each skill and item did, and the same expedition simulated with nothing taken says
-// whether that changed the outcome. Pure, and independent of how the result was reached.
+// say what each skill and item did, whoever chose the turns. For a party that fought by itself,
+// the same expedition simulated with nothing taken also says whether that changed the outcome.
+// Pure, and independent of how the result was reached.
 
 import { simulateExpedition } from '../expedition';
 import type { CombatEvent, ExpeditionResult, MemberLoadout, OutcomeReason } from '../expedition';
@@ -48,8 +49,12 @@ export type LoadoutEffect =
 export type LoadoutExplanation = {
   /** In the order of the loadout: each member, its skills and then its items. */
   readonly effects: readonly LoadoutEffect[];
-  /** The outcome of the same route, preparation and seed with nothing taken. */
-  readonly without: ExpeditionResult['outcome'];
+  /**
+   * The outcome of the same route, preparation and seed with nothing taken. `null` when the
+   * player chose any turn: those choices could not be replayed without the skills they used,
+   * so there is no same expedition to compare with, and nothing is claimed about it.
+   */
+  readonly without: ExpeditionResult['outcome'] | null;
   /**
    * The reasons of the result that still hold. The simulation words two of them for a party
    * that set out with nothing, and they would contradict the effects listed beside them.
@@ -160,7 +165,9 @@ export function explainLoadout(cast: Cast, journey: Journey, result: ExpeditionR
 
   return {
     effects,
-    without: simulateExpedition(expeditionOf(cast, { ...journey, loadout: [] })).outcome,
+    without: journey.decisions.every((decision) => decision === 'auto')
+      ? simulateExpedition(expeditionOf(cast, { ...journey, loadout: [] })).outcome
+      : null,
     reasons: result.reasons.filter((reason) => !emptyHanded.includes(reason)),
   };
 }

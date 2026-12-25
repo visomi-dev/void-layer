@@ -1,59 +1,37 @@
 import { describe, expect, it } from 'vitest';
 
-import { CONTENT_REVISION, equipment, firstScene, skills, startingParty } from '../content/first-scene';
+import { CONTENT_REVISION, skills } from '../content/first-scene';
 import { simulateExpedition } from '../expedition';
-import { journeyConfig } from '../expedition/journey';
-import { expeditionOf, initialState, reduce } from '../scene/state';
+import type { Decision } from '../expedition';
+import { expeditionOf, initialState, isPlaying, reduce, turnToChoose } from '../scene/state';
 import type { SceneAction, SceneState } from '../scene/state';
 
 import { SAVE_VERSION, decode, encode, migrate } from './codec';
 import type { Migrations } from './codec';
-
-const cast = { chapter: firstScene, party: startingParty, skills, equipment };
-// With this seed the party wins the safe route after the first preparation.
-const seed = 2;
-const safe = { routeId: 'ash-stair', preparationId: 'bind-wounds' };
-const result = simulateExpedition({ ...cast, ...safe, seed });
-const SET_OUT = 1_000_000;
-const BACK = SET_OUT + journeyConfig.durationMs;
-const unclaimed = {
-  ...safe,
-  loadout: [],
+import {
+  BACK,
+  SET_OUT,
+  advance,
+  cast,
+  claimed,
+  combatEnvelope,
+  decodeFields,
+  envelope,
+  play,
+  previousEnvelope,
+  reopened,
+  result,
+  run,
   seed,
-  startedAt: SET_OUT,
-  durationMs: journeyConfig.durationMs,
-  claimedAt: null,
-};
-const claimed = { ...unclaimed, claimedAt: BACK };
-const toAway: readonly SceneAction[] = [
-  { type: 'begin' },
-  { type: 'choose-route', routeId: safe.routeId },
-  { type: 'depart', preparationId: safe.preparationId, loadout: [], seed, now: SET_OUT },
-];
-const toCombat: readonly SceneAction[] = [...toAway, { type: 'receive', now: BACK, result }];
-const envelope = {
-  version: 3,
-  contentRevision: CONTENT_REVISION,
-  chapterId: 'arrival',
-  step: 'result',
-  routeId: 'ash-stair',
-  preparationId: 'bind-wounds',
-  seed,
-  journey: claimed,
-  clueIds: ['rope-burns'],
-};
-const awayEnvelope = { ...envelope, step: 'away', seed: null, journey: unclaimed, clueIds: [] };
-/** A result as version 1 stored it: decided on setting out, with no journey. */
-const { journey: _journey, ...withoutJourney } = envelope;
-const previousEnvelope = { ...withoutJourney, version: 1 };
-
-function play(actions: readonly SceneAction[], from: SceneState = initialState) {
-  return actions.reduce(reduce, from);
-}
-
-function decodeFields(fields: object) {
-  return decode(cast, JSON.stringify(fields));
-}
+  settled,
+  skip,
+  steer,
+  takeControl,
+  timed,
+  toCombat,
+  unclaimed,
+  withoutJourney,
+} from './codec.fixture';
 
 describe('save codec', () => {
   it('wins the expedition the fixtures rely on', () => {
@@ -61,9 +39,9 @@ describe('save codec', () => {
   });
 
   it('writes a versioned envelope with ids and numbers only', () => {
-    const atResult = play([...toCombat, { type: 'skip' }]);
+    const atResult = play([...toCombat, skip]);
 
-    expect(SAVE_VERSION).toBe(3);
+    expect(SAVE_VERSION).toBe(4);
     expect(JSON.parse(encode(cast, atResult))).toEqual(envelope);
   });
 
@@ -71,13 +49,9 @@ describe('save codec', () => {
     ['the intro', []],
     ['the route choice', toCombat.slice(0, 1)],
     ['the preparation', toCombat.slice(0, 2)],
-    ['the wait for the party', [...toAway]],
-    ['the result', [...toCombat, { type: 'skip' }]],
-    ['the route choice after a result', [...toCombat, { type: 'skip' }, { type: 'return' }]],
-    [
-      'the preparation of the other route',
-      [...toCombat, { type: 'skip' }, { type: 'choose-route', routeId: 'bell-gallery' }],
-    ],
+    ['the result', [...toCombat, skip]],
+    ['the route choice after a result', [...toCombat, skip, { type: 'return' }]],
+    ['the preparation of the other route', [...toCombat, skip, { type: 'choose-route', routeId: 'bell-gallery' }]],
   ] satisfies [string, SceneAction[]][])('restores %s as it was', (_name, actions) => {
     const state = play(actions);
 
@@ -91,8 +65,7 @@ describe('save codec', () => {
       { type: 'begin' },
       { type: 'choose-route', routeId: lost.routeId },
       { type: 'depart', preparationId: null, loadout: [], seed: lost.seed, now: SET_OUT },
-      { type: 'receive', now: BACK, result: defeat },
-      { type: 'skip' },
+      skip,
     ]);
 
     expect(defeat.outcome).toBe('defeat');
@@ -100,52 +73,117 @@ describe('save codec', () => {
     expect(decode(cast, encode(cast, state))).toEqual({ ok: true, state });
   });
 
-  it('saves a combat in progress as its outcome', () => {
-    const fighting = play([...toCombat, { type: 'advance' }]);
-    const atResult = play([{ type: 'skip' }], fighting);
-
-    expect(fighting.step).toBe('combat');
-    expect(encode(cast, fighting)).toBe(encode(cast, atResult));
-    expect(decode(cast, encode(cast, fighting))).toEqual({ ok: true, state: atResult });
+  it('stores the journey of a battle that waits on its first turn, and none before the party sets out', () => {
+    expect(JSON.parse(encode(cast, play(toCombat)))).toEqual(combatEnvelope);
+    expect(JSON.parse(encode(cast, play(toCombat.slice(0, 2))))).toMatchObject({ step: 'preparation', journey: null });
   });
 
-  it('stores the journey of a party that is away, and none before it sets out', () => {
-    expect(JSON.parse(encode(cast, play(toAway)))).toEqual(awayEnvelope);
-    expect(JSON.parse(encode(cast, play(toAway.slice(0, 2))))).toMatchObject({ step: 'preparation', journey: null });
+  it('reopens a battle on the turn it was left at, in the hands of the player', () => {
+    const fighting = play(toCombat);
+    const loaded = decode(cast, encode(cast, fighting));
+
+    expect(loaded).toEqual({ ok: true, state: reopened(fighting) });
+    expect(loaded.ok && turnToChoose(loaded.state)).toEqual(fighting.battle?.turn);
+    expect(loaded.ok && isPlaying(loaded.state)).toBe(false);
   });
 
-  it('stores the claimed journey with its outcome from the moment the party is received', () => {
-    const received = play(toCombat);
+  it('saves every turn as it is decided, whoever decided it, and reopens after the last one', () => {
+    // Two turns left to the party, then two chosen by the player.
+    const alone = play([advance, advance, advance, advance], play(toCombat));
+    const steered = steer(alone, 2);
+    const stored = JSON.parse(encode(cast, steered)) as typeof combatEnvelope;
+    const { decisions } = stored.journey as { decisions: Decision[] };
 
-    // Nothing of the combat has been played back yet, and the save already tells its end.
-    expect(received).toMatchObject({ step: 'combat', played: 0, clueIds: [] });
-    expect(JSON.parse(encode(cast, received))).toEqual(envelope);
+    expect(steered.step).toBe('combat');
+    expect(decisions.slice(0, -2).every((decision) => decision === 'auto')).toBe(true);
+    expect(decisions.slice(0, -2).length).toBeGreaterThan(0);
+    expect(decisions.slice(-2).every((decision) => decision !== 'auto')).toBe(true);
+    expect(stored).toEqual({ ...combatEnvelope, journey: { ...unclaimed, decisions } });
+    // The reopened game stands on the same turn with the same battle behind it.
+    expect(decode(cast, encode(cast, steered))).toEqual({ ok: true, state: reopened(steered) });
+    expect(reopened(steered)).toEqual(steered);
+  });
 
-    const reopened = decode(cast, encode(cast, received));
+  it('stores nothing computed from the record: the same record is the same text, however far it was played back', () => {
+    const decided = reduce(steer(play(toCombat), 0), { type: 'set-mode', mode: 'auto' }, cast);
+    const next = reduce(decided, advance, cast);
 
-    expect(reopened).toEqual({ ok: true, state: play([...toCombat, { type: 'skip' }]) });
-    expect(reopened.ok && reduce(reopened.state, { type: 'receive', now: BACK + 1, result })).toBe(
-      reopened.ok && reopened.state,
-    );
+    // The turn is decided and the enemies have answered; only part of it is on screen yet.
+    expect(next.played).toBeLessThan(next.battle?.events.length ?? 0);
+    expect(encode(cast, next)).toBe(encode(cast, run(reduce(next, takeControl, cast))));
+    expect(Object.keys(JSON.parse(encode(cast, next)) as object)).toEqual(Object.keys(envelope));
+  });
+
+  it('goes on from a reopened battle to the same result as one that was never closed', () => {
+    const steered = steer(play(toCombat), 3);
+    const loaded = decode(cast, encode(cast, steered));
+    const finish = (from: SceneState) => run(reduce(from, { type: 'set-mode', mode: 'auto' }, cast));
+
+    expect(loaded.ok && finish(loaded.state)).toEqual(finish(steered));
+    expect(finish(steered).step).toBe('result');
+  });
+
+  it('stores the claimed journey with its outcome from the turn that ends the battle', () => {
+    let ending = play(toCombat);
+
+    while (ending.journey?.claimedAt === null) {
+      ending = reduce(ending, advance, cast);
+    }
+
+    const atResult = run(ending);
+    const stored = JSON.parse(encode(cast, ending)) as typeof envelope;
+
+    // The end of the battle has not been played back yet, and the save already tells it.
+    expect(ending).toMatchObject({ step: 'combat', clueIds: [] });
+    expect(ending.played).toBeLessThan(ending.battle?.events.length ?? 0);
+    expect(stored).toMatchObject({ step: 'result', seed, journey: { claimedAt: BACK }, clueIds: ['rope-burns'] });
+    expect(encode(cast, ending)).toBe(encode(cast, atResult));
+
+    const loaded = decode(cast, encode(cast, ending));
+
+    expect(loaded).toEqual({ ok: true, state: atResult });
+    // A claimed record yields nothing more, whatever is asked of the reopened game.
+    expect(loaded.ok && reduce(loaded.state, { type: 'skip', now: BACK + 1 }, cast)).toBe(loaded.ok && loaded.state);
+  });
+
+  it('stores a skipped battle as the turns played before it, left to the party from there', () => {
+    const steered = steer(play(toCombat), 1);
+    const skipped = reduce(steered, skip, cast);
+    const stored = JSON.parse(encode(cast, skipped)) as typeof envelope;
+
+    expect(stored.journey).toEqual({ ...steered.journey, claimedAt: BACK });
+    expect(decode(cast, encode(cast, skipped))).toEqual({ ok: true, state: settled(skipped) });
   });
 
   it('drops the journey once its result is left behind', () => {
-    const atRoutes = play([...toCombat, { type: 'skip' }, { type: 'return' }]);
+    const atRoutes = play([...toCombat, skip, { type: 'return' }]);
 
     expect(JSON.parse(encode(cast, atRoutes))).toMatchObject({ step: 'routes', journey: null });
   });
 
-  it('keeps a party away across another revision: its outcome has not been told yet', () => {
-    const fields = { ...awayEnvelope, contentRevision: CONTENT_REVISION + 1 };
+  it('keeps a battle under way across another revision: its outcome has not been told yet', () => {
+    const fields = { ...combatEnvelope, contentRevision: CONTENT_REVISION + 1 };
 
-    expect(decodeFields(fields)).toEqual({ ok: true, state: play(toAway) });
+    expect(decodeFields(fields)).toEqual({ ok: true, state: reopened(play(toCombat)) });
+  });
+
+  it('drops a battle whose decisions another revision no longer offers, keeping the clues', () => {
+    const decisions = [{ actorId: 'elf', action: 'skill', skillId: 'mend' }];
+    const fields = { ...combatEnvelope, journey: { ...unclaimed, decisions }, clueIds: ['first-toll'] };
+
+    expect(decodeFields({ ...fields, contentRevision: CONTENT_REVISION + 1 })).toEqual({
+      ok: true,
+      state: { ...initialState, clueIds: ['first-toll'] },
+    });
+    // With the numbers it was saved with, such a record was not written by the game.
+    expect(decodeFields(fields)).toEqual({ ok: false, reason: 'corrupt' });
   });
 
   it('computes the result again instead of trusting a stored one', () => {
     const loaded = decodeFields({ ...envelope, clueIds: [] });
 
     // The clue of the won expedition is granted even when the stored list lacks it.
-    expect(loaded).toEqual({ ok: true, state: play([...toCombat, { type: 'skip' }]) });
+    expect(loaded).toEqual({ ok: true, state: play([...toCombat, skip]) });
   });
 
   it.each([
@@ -158,7 +196,7 @@ describe('save codec', () => {
   });
 
   it('restores the steps without a result from any revision', () => {
-    const atRoutes = play([...toCombat, { type: 'skip' }, { type: 'return' }]);
+    const atRoutes = play([...toCombat, skip, { type: 'return' }]);
     const fields = { ...JSON.parse(encode(cast, atRoutes)), contentRevision: CONTENT_REVISION + 1 };
 
     expect(decodeFields(fields)).toEqual({ ok: true, state: atRoutes });
@@ -168,7 +206,7 @@ describe('save codec', () => {
     const state = { ...initialState, clueIds: ['rope-burns'] };
 
     expect(decode(cast, encode(cast, state))).toEqual({ ok: true, state });
-    expect(reduce(state, { type: 'begin' })).toMatchObject({ step: 'routes', clueIds: ['rope-burns'] });
+    expect(reduce(state, { type: 'begin' }, cast)).toMatchObject({ step: 'routes', clueIds: ['rope-burns'] });
   });
 
   it('tells a different outcome with another seed, as the reload check in the E2E relies on', () => {
@@ -194,7 +232,7 @@ describe('save codec', () => {
     ['an extra field', { ...envelope, name: 'someone' }],
     ['a numeric chapter', { ...envelope, chapterId: 1 }],
     ['an unknown step', { ...envelope, step: 'ending' }],
-    ['the combat step', { ...envelope, step: 'combat' }],
+    ['a step that is no more', { ...combatEnvelope, step: 'away' }],
     ['a numeric route', { ...envelope, routeId: 3 }],
     ['an object preparation', { ...envelope, preparationId: {} }],
     ['a text seed', { ...envelope, seed: '2' }],
@@ -213,21 +251,21 @@ describe('save codec', () => {
     ['no journey field', withoutJourney],
     ['a journey that is not an object', { ...envelope, journey: 'ash-stair' }],
     ['a journey that is a list', { ...envelope, journey: [] }],
-    ['a journey with a missing field', { ...envelope, journey: { ...claimed, durationMs: undefined } }],
+    ['a journey with a missing field', { ...envelope, journey: { ...claimed, decisions: undefined } }],
     ['a journey with an extra field', { ...envelope, journey: { ...claimed, name: 'someone' } }],
-    ['a journey with a text time', { ...awayEnvelope, journey: { ...unclaimed, startedAt: '1000000' } }],
-    ['a journey with a negative time', { ...awayEnvelope, journey: { ...unclaimed, startedAt: -1 } }],
-    ['a journey with no duration', { ...awayEnvelope, journey: { ...unclaimed, durationMs: 0 } }],
-    ['a journey with a seed over 32 bits', { ...awayEnvelope, journey: { ...unclaimed, seed: 4_294_967_296 } }],
-    ['a journey claimed before it was back', { ...envelope, journey: { ...claimed, claimedAt: BACK - 1 } }],
-    ['a wait without a journey', { ...awayEnvelope, journey: null }],
-    ['a wait with a claimed journey', { ...awayEnvelope, journey: claimed }],
-    ['a wait with a seed', { ...awayEnvelope, seed }],
+    ['a journey with the duration it no longer has', { ...combatEnvelope, journey: timed }],
+    ['a journey with a text time', { ...combatEnvelope, journey: { ...unclaimed, startedAt: '1000000' } }],
+    ['a journey with a negative time', { ...combatEnvelope, journey: { ...unclaimed, startedAt: -1 } }],
+    ['a journey with a seed over 32 bits', { ...combatEnvelope, journey: { ...unclaimed, seed: 4_294_967_296 } }],
+    ['a journey claimed before it set out', { ...envelope, journey: { ...claimed, claimedAt: SET_OUT - 1 } }],
+    ['a combat without a journey', { ...combatEnvelope, journey: null }],
+    ['a combat with a claimed journey', { ...combatEnvelope, journey: claimed }],
+    ['a combat with a seed', { ...combatEnvelope, seed }],
     ['a result with an unclaimed journey', { ...envelope, journey: unclaimed }],
-    ['a journey outside the wait and the result', { ...envelope, step: 'preparation', seed: null }],
-    ['an unclaimed journey on the route choice', { ...awayEnvelope, step: 'routes' }],
-    ['a journey of another route', { ...awayEnvelope, journey: { ...unclaimed, routeId: 'bell-gallery' } }],
-    ['a journey of another preparation', { ...awayEnvelope, journey: { ...unclaimed, preparationId: null } }],
+    ['a journey outside the combat and the result', { ...envelope, step: 'preparation', seed: null }],
+    ['an unclaimed journey on the route choice', { ...combatEnvelope, step: 'routes' }],
+    ['a journey of another route', { ...combatEnvelope, journey: { ...unclaimed, routeId: 'bell-gallery' } }],
+    ['a journey of another preparation', { ...combatEnvelope, journey: { ...unclaimed, preparationId: null } }],
     ['a journey of another seed', { ...envelope, journey: { ...claimed, seed: seed + 1 } }],
   ])('rejects %s as corrupt', (_name, fields) => {
     expect(decodeFields(fields)).toEqual({ ok: false, reason: 'corrupt' });
@@ -244,10 +282,10 @@ describe('save codec', () => {
   });
 
   it.each([
-    ['a wait on an unknown route', { routeId: 'cellar' }],
-    ['a wait with an unknown preparation', { preparationId: 'pray' }],
+    ['a combat on an unknown route', { routeId: 'cellar' }],
+    ['a combat with an unknown preparation', { preparationId: 'pray' }],
   ])('rejects %s as unknown content', (_name, choice) => {
-    const fields = { ...awayEnvelope, ...choice, journey: { ...unclaimed, ...choice } };
+    const fields = { ...combatEnvelope, ...choice, journey: { ...unclaimed, ...choice } };
 
     expect(decodeFields(fields)).toEqual({ ok: false, reason: 'unknown-content' });
   });
@@ -255,7 +293,7 @@ describe('save codec', () => {
   it.each([
     ['a result on an unknown route', { ...envelope, routeId: 'cellar', journey: { ...claimed, routeId: 'cellar' } }],
     ['a result with an unknown preparation', { ...envelope, preparationId: 'pray' }],
-    ['a wait on an unknown route', { ...awayEnvelope, routeId: 'cellar', clueIds: ['rope-burns'] }],
+    ['a combat on an unknown route', { ...combatEnvelope, routeId: 'cellar', clueIds: ['rope-burns'] }],
     ['an unknown clue', { ...envelope, clueIds: ['rope-burns', 'missing-key'] }],
     ['an unknown route choice', { ...envelope, step: 'preparation', seed: null, journey: null, routeId: 'cellar' }],
   ])('reopens %s from another revision on the intro, keeping the clues that still exist', (_name, fields) => {
@@ -296,8 +334,8 @@ describe('loadout in a save', () => {
     { type: 'choose-route', routeId: risky.routeId },
     { type: 'depart', preparationId: null, loadout, seed, now: SET_OUT },
   ];
-  const atResult = play([...setOut, { type: 'receive', now: BACK, result: won }, { type: 'skip' }]);
-  const awayFields = { ...awayEnvelope, ...risky, journey: equipped };
+  const atResult = play([...setOut, skip]);
+  const awayFields = { ...combatEnvelope, ...risky, journey: equipped };
   const resultFields = { ...envelope, ...risky, journey: { ...equipped, claimedAt: BACK }, clueIds: ['first-toll'] };
 
   function withLoadout(value: unknown) {
@@ -309,13 +347,17 @@ describe('loadout in a save', () => {
     expect(simulateExpedition({ ...cast, ...risky, seed }).outcome).toBe('defeat');
   });
 
-  it('stores the loadout in the journey of a party that is away, and restores it', () => {
+  it('stores the loadout in the journey of a battle under way, and restores it', () => {
     expect(JSON.parse(encode(cast, play(setOut)))).toEqual(awayFields);
-    expect(decode(cast, encode(cast, play(setOut)))).toEqual({ ok: true, state: play(setOut) });
+    expect(decode(cast, encode(cast, play(setOut)))).toEqual({ ok: true, state: reopened(play(setOut)) });
   });
 
   it('reopens on the outcome of the loadout chosen at departure', () => {
-    expect(atResult).toMatchObject({ step: 'result', result: { outcome: 'victory' }, clueIds: ['first-toll'] });
+    expect(atResult).toMatchObject({
+      step: 'result',
+      battle: { result: { outcome: 'victory' } },
+      clueIds: ['first-toll'],
+    });
     expect(JSON.parse(encode(cast, atResult))).toEqual(resultFields);
     expect(decodeFields(resultFields)).toEqual({ ok: true, state: atResult });
   });
@@ -323,13 +365,16 @@ describe('loadout in a save', () => {
   it('computes the result from the stored loadout: without it the same save tells the defeat', () => {
     const bare = decodeFields({ ...resultFields, journey: { ...resultFields.journey, loadout: [] }, clueIds: [] });
 
-    expect(bare).toMatchObject({ ok: true, state: { step: 'result', result: { outcome: 'defeat' }, clueIds: [] } });
+    expect(bare).toMatchObject({
+      ok: true,
+      state: { step: 'result', battle: { result: { outcome: 'defeat' } }, clueIds: [] },
+    });
   });
 
-  it('keeps a party away with its loadout across another revision', () => {
+  it('keeps a battle under way with its loadout across another revision', () => {
     expect(decodeFields({ ...awayFields, contentRevision: CONTENT_REVISION + 1 })).toEqual({
       ok: true,
-      state: play(setOut),
+      state: reopened(play(setOut)),
     });
   });
 
@@ -391,28 +436,29 @@ describe('loadout in a save', () => {
 });
 
 describe('saves of version 2', () => {
-  /** A journey as version 2 stored it: with no loadout. */
-  const { loadout: _loadout, ...bareJourney } = unclaimed;
-  const awayBefore = { ...awayEnvelope, version: 2, journey: bareJourney };
+  /** A journey as version 2 stored it: with the wait it took and no loadout. */
+  const { loadout: _loadout, ...bareJourney } = timed;
+  const awayBefore = { ...combatEnvelope, version: 2, step: 'away', journey: bareJourney };
   const resultBefore = { ...envelope, version: 2, journey: { ...bareJourney, claimedAt: BACK } };
+  const fighting = reopened(play(toCombat));
 
-  it('keeps a party away, with nothing taken', () => {
-    expect(decodeFields(awayBefore)).toEqual({ ok: true, state: play(toAway) });
-    // Every version 2 save comes from an earlier revision; the wait is kept across it.
+  it('reopens a party that was away on its battle, with nothing taken', () => {
+    expect(decodeFields(awayBefore)).toEqual({ ok: true, state: fighting });
+    // Every version 2 save comes from an earlier revision; the journey is kept across it.
     expect(decodeFields({ ...awayBefore, contentRevision: CONTENT_REVISION - 1 })).toEqual({
       ok: true,
-      state: play(toAway),
+      state: fighting,
     });
   });
 
   it('saves a migrated wait again in the current version', () => {
     const loaded = decodeFields(awayBefore);
 
-    expect(loaded.ok && JSON.parse(encode(cast, loaded.state))).toEqual(awayEnvelope);
+    expect(loaded.ok && JSON.parse(encode(cast, loaded.state))).toEqual(combatEnvelope);
   });
 
   it('keeps a result with its claimed journey, and reopens one of an earlier revision on the intro with its clues', () => {
-    expect(decodeFields(resultBefore)).toEqual({ ok: true, state: play([...toCombat, { type: 'skip' }]) });
+    expect(decodeFields(resultBefore)).toEqual({ ok: true, state: play([...toCombat, skip]) });
     expect(decodeFields({ ...resultBefore, contentRevision: CONTENT_REVISION - 1 })).toEqual({
       ok: true,
       state: { ...initialState, clueIds: ['rope-burns'] },
@@ -437,7 +483,7 @@ describe('saves of version 2', () => {
   it('reads no loadout from a version that had none', () => {
     const journey = { ...bareJourney, loadout: [{ memberId: 'elf', skillIds: ['mend'], equipmentIds: [] }] };
 
-    expect(decodeFields({ ...awayBefore, journey })).toEqual({ ok: true, state: play(toAway) });
+    expect(decodeFields({ ...awayBefore, journey })).toEqual({ ok: true, state: fighting });
   });
 
   it.each([
@@ -457,7 +503,7 @@ describe('saves of version 2', () => {
 
 describe('saves of version 1', () => {
   it('keeps a finished result as a result, with no journey', () => {
-    const atResult = play([...toCombat, { type: 'skip' }]);
+    const atResult = play([...toCombat, skip]);
 
     expect(decodeFields(previousEnvelope)).toEqual({ ok: true, state: { ...atResult, journey: null } });
   });
@@ -491,6 +537,7 @@ describe('saves of version 1', () => {
 
   it.each([
     ['the wait, which it never had', { ...previousEnvelope, step: 'away', seed: null }],
+    ['the combat, which it never saved', { ...previousEnvelope, step: 'combat', seed: null }],
     ['a missing field', { ...previousEnvelope, clueIds: undefined }],
     ['an extra field', { ...previousEnvelope, name: 'someone' }],
   ])('still rejects %s as corrupt', (_name, fields) => {

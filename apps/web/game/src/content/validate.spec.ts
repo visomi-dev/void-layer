@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { isChapterComplete, simulateExpedition } from '../expedition';
 import type { Chapter, Combatant } from '../expedition';
-import { journeyConfig } from '../expedition/journey';
 import { decode, encode } from '../save/codec';
 import { stageSlots } from '../scene/layout';
-import { combatSnapshot, initialState, reduce } from '../scene/state';
+import { combatSnapshot, initialState, reduce, turnToChoose } from '../scene/state';
+import type { SceneAction, SceneState } from '../scene/state';
 import { earnedRewards } from '../scene/views';
 
 import { extendedChapter, extendedContent, extraRoute } from './extended.fixture';
@@ -252,23 +252,25 @@ describe('a route and an encounter added as data', () => {
   const cast = { chapter: extendedChapter, party: startingParty };
   const seed = 1;
   const SET_OUT = 1_000_000;
-  const BACK = SET_OUT + journeyConfig.durationMs;
+  const LATER = SET_OUT + 60_000;
+  const step = (state: SceneState, action: SceneAction) => reduce(state, action, cast);
 
   it('is valid content', () => {
     expect(validateContent(extendedContent)).toEqual([]);
   });
 
   it('plays through the scene, the simulation and the save with no code of its own', () => {
-    const away = [
+    const fighting = [
       { type: 'begin' } as const,
       { type: 'choose-route', routeId: extraRoute.id } as const,
       { type: 'depart', preparationId: 'bind-wounds', loadout: [], seed, now: SET_OUT } as const,
-    ].reduce(reduce, initialState);
+    ].reduce(step, initialState);
 
-    // Saved and reopened while away, as on any shipped route.
-    const reopened = decode(cast, encode(cast, away));
+    // Saved and reopened on its battle, as on any shipped route.
+    const reopened = decode(cast, encode(cast, fighting));
 
-    expect(reopened).toEqual({ ok: true, state: away });
+    expect(fighting.step).toBe('combat');
+    expect(reopened).toMatchObject({ ok: true, state: { step: 'combat', journey: fighting.journey } });
 
     const result = simulateExpedition({ ...cast, routeId: extraRoute.id, preparationId: 'bind-wounds', seed });
 
@@ -278,25 +280,30 @@ describe('a route and an encounter added as data', () => {
       { encounterId: 'test-encounter' },
     ]);
 
-    const combat = reduce(away, { type: 'receive', now: BACK, result });
+    // The player takes the turns of the first encounter and leaves the rest to the party.
+    let state = step(fighting, { type: 'set-mode', mode: 'manual' });
 
-    expect(combat.step).toBe('combat');
+    while (state.step === 'combat' && combatSnapshot(cast, state).encounterId !== 'test-encounter') {
+      const turn = turnToChoose(state);
+      const decision = { actorId: turn?.actorId ?? '', action: 'attack', targetId: turn?.targetIds[0] ?? '' } as const;
 
-    // Half way through the events the added encounter is on the stage with its enemy.
-    const fighting = { ...combat, played: result.events.length - 1 };
+      state = step(state, turn ? { type: 'decide', decision, now: LATER } : { type: 'advance', now: LATER });
+    }
 
-    expect(combatSnapshot(cast, fighting)).toMatchObject({ encounterId: 'test-encounter' });
-    expect(combatSnapshot(cast, fighting).standings.map(({ id }) => id)).toEqual(['traveller', 'elf', 'test-enemy']);
+    // The added encounter is on the stage with its enemy, and the save reopens on it.
+    expect(state.journey?.decisions.length).toBeGreaterThan(0);
+    expect(combatSnapshot(cast, state).standings.map(({ id }) => id)).toEqual(['traveller', 'elf', 'test-enemy']);
+    expect(decode(cast, encode(cast, state))).toMatchObject({ ok: true, state: { journey: state.journey } });
 
-    const done = reduce(combat, { type: 'skip' });
+    const done = step(state, { type: 'skip', now: LATER });
 
     expect(done).toMatchObject({ step: 'result', clueIds: ['test-clue'] });
-    expect(decode(cast, encode(cast, done))).toEqual({ ok: true, state: done });
+    expect(decode(cast, encode(cast, done))).toEqual({ ok: true, state: { ...done, mode: initialState.mode } });
     expect(earnedRewards(extendedChapter, done.clueIds)).toEqual([
       { routeId: 'test-route', itemId: 'test-item', clueId: 'test-clue' },
     ]);
     // The added encounter is the final one, so winning its route completes the chapter.
-    expect(isChapterComplete(extendedChapter, away.clueIds)).toBe(false);
+    expect(isChapterComplete(extendedChapter, fighting.clueIds)).toBe(false);
     expect(isChapterComplete(extendedChapter, done.clueIds)).toBe(true);
   });
 

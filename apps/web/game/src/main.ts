@@ -4,24 +4,17 @@ import 'pixi.js/unsafe-eval';
 
 import { equipment, firstScene, skills, startingParty } from './content/first-scene';
 import { texts } from './content/texts';
-import { simulateExpedition } from './expedition';
-import { progress } from './expedition/journey';
 import { resolveLocale } from './messages';
 import { SAVE_KEY, createSaveSlot, createSaveStore } from './save';
-import { clockTime, untilNextSecond } from './scene/countdown';
+import { clockTime } from './scene/clock';
 import { randomSeed, seedFromSearch } from './scene/seed';
 import { createShell } from './scene/shell';
 import { createStage } from './scene/stage';
-import { attackPlayed, combatSnapshot, expeditionOf, reduce } from './scene/state';
+import { attackPlayed, battleConfig, combatSnapshot, isPlaying, reduce } from './scene/state';
 import { createView } from './scene/view';
 import type { Stage } from './scene/stage';
 import type { SceneAction, SceneState } from './scene/state';
 import type { Intent } from './scene/view';
-
-/** The whole combat plays back in about this long, within the per-tick limits below. */
-const PLAYBACK_MS = 6000;
-const MIN_TICK_MS = 120;
-const MAX_TICK_MS = 350;
 
 /**
  * The one clock of the game. The rules never read it: every time they need is passed in from
@@ -69,31 +62,25 @@ function restore(): SceneState {
   return loaded.state;
 }
 
-/** Draws the current state and returns how far the party of the away step is. */
 function paint() {
   const snapshot = combatSnapshot(cast, state);
-  const journey = state.step === 'away' && state.journey ? progress(state.journey, now()) : null;
 
-  view.render(state, snapshot, journey, notice);
+  view.render(state, snapshot, notice);
   shell.render(state);
-  // The stage is empty while the party is out and shows it again once it is back.
-  stage?.show(journey && !journey.done ? [] : snapshot.standings);
-
-  return journey;
+  stage?.show(snapshot.standings);
 }
 
 /**
- * Paints and keeps the away step ticking. `timer` is the only timer, so replacing it stops
- * the wait. It goes on after the party is back: a clock moved backwards then takes the
- * receive action away and resumes the countdown, instead of leaving an action that refuses.
+ * Paints and keeps the combat going. `timer` is the only timer, so replacing it stops what was
+ * scheduled. A combat goes on by itself while it has something to play back or the party
+ * fights alone; in the hands of the player it waits on their turn, for as long as it takes.
  */
 function show() {
   window.clearTimeout(timer);
+  paint();
 
-  const journey = paint();
-
-  if (journey) {
-    timer = window.setTimeout(show, untilNextSecond(journey.remainingMs));
+  if (isPlaying(state)) {
+    timer = window.setTimeout(tick, battleConfig.tickMs);
   }
 }
 
@@ -106,40 +93,52 @@ function adopt() {
 function apply(action: SceneAction) {
   const before = state;
 
-  state = reduce(state, action);
+  state = reduce(state, action, cast);
   // A progress that could not be saved is tried again on the next action and needs no message.
-  // Receiving the party saves its claimed journey and outcome here, before any playback is scheduled.
-  // The playback runs even when that write fails, because the game must stay playable without
+  // Every turn of the party is saved here as it is decided, and the turn that ends the battle
+  // is saved with its claimed journey and outcome, before the rest is played back.
+  // The game goes on even when that write fails, because it must stay playable without
   // storage. That is safe only while rewards are idempotent: the journey fixes the outcome and
   // a clue is kept once, so claiming again after a reload pays nothing more. Revisit this when
   // a reward exists that can be counted twice.
   notice = slot.save(state) === 'not-erased' ? texts[locale].ui.saveNotErased : '';
   show();
 
-  if (state.step !== 'combat' || !state.result) {
-    return;
-  }
-
   // Only an attack played by this very action lunges: a tick that merely ends the
   // encounter still shows the last attack. Reduced motion keeps the steps but drops the lunge.
   const attack = attackPlayed(before, state);
 
-  if (attack && !reducedMotion.matches) {
+  if (state.step === 'combat' && attack && !reducedMotion.matches) {
     stage?.strike(attack.actorId);
   }
+}
 
-  const tickMs = Math.min(MAX_TICK_MS, Math.max(MIN_TICK_MS, PLAYBACK_MS / state.result.ticks));
+/**
+ * Whether another tab changed the saved game and its `storage` event has not arrived yet.
+ * Going on from what this tab still shows could claim a journey twice, fight on a battle that
+ * moved on or bring back an erased game, so the stored game is shown instead. Nothing here is
+ * atomic: two tabs acting at the same instant can still both write, and rewards stay
+ * deduplicated then.
+ */
+function adoptIfStale() {
+  if (!slot.stale()) {
+    return false;
+  }
 
-  timer = window.setTimeout(() => apply({ type: 'advance' }), tickMs);
+  adopt();
+
+  return true;
+}
+
+/** The combat moves on by itself. A battle that another tab took over is left to that tab. */
+function tick() {
+  if (!adoptIfStale()) {
+    apply({ type: 'advance', now: now() });
+  }
 }
 
 function onIntent(intent: Intent) {
-  // Another tab changed the saved game and its `storage` event has not arrived yet. Acting on
-  // what this tab still shows could claim a journey twice or bring back an erased game, so the
-  // intent is dropped and the stored game shown instead. Nothing here is atomic: two tabs
-  // acting at the same instant can still both write, and rewards stay deduplicated then.
-  if (slot.stale()) {
-    adopt();
+  if (adoptIfStale()) {
     // The game on screen is another one now; the expeditions show where it is.
     shell.open('expeditions');
 
@@ -152,23 +151,19 @@ function onIntent(intent: Intent) {
     return;
   }
 
-  if (intent.type !== 'receive') {
-    apply(intent);
-
-    // Starting over is asked from any view and lands on the intro, which the expeditions view shows.
-    if (intent.type === 'start-over') {
-      shell.open('expeditions');
-    }
+  if (intent.type === 'decide' || intent.type === 'skip') {
+    // The decision that ends a battle claims its journey, so it carries the time.
+    apply({ ...intent, now: now() });
 
     return;
   }
 
-  if (state.step !== 'away' || !state.journey) {
-    return;
-  }
+  apply(intent);
 
-  // The journey decides the expedition: its choices, loadout and seed tell the same outcome on any device clock.
-  apply({ type: 'receive', now: now(), result: simulateExpedition(expeditionOf(cast, state.journey)) });
+  // Starting over is asked from any view and lands on the intro, which the expeditions view shows.
+  if (intent.type === 'start-over') {
+    shell.open('expeditions');
+  }
 }
 
 async function startStage() {
@@ -180,7 +175,8 @@ async function startStage() {
 }
 
 // Another tab saved or erased the game. This tab takes it over instead of going on from
-// what it had and overwriting it. `key` is null when the whole storage was cleared.
+// what it had and overwriting it: a battle taken over this way waits on its turn, so two tabs
+// do not fight the same one on by themselves. `key` is null when the whole storage was cleared.
 window.addEventListener('storage', (event) => {
   if (event.key !== SAVE_KEY && event.key !== null) {
     return;

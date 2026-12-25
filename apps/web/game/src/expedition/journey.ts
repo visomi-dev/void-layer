@@ -1,34 +1,33 @@
-// A timed expedition: it sets out at one moment, takes real time and is resolved exactly
-// once. Pure: the caller passes the current time in, and nothing here reads a clock.
+// An expedition as a record: it sets out at one moment, is fought turn by turn and is resolved
+// exactly once. Pure: the caller passes the current time in, and nothing here reads a clock.
 //
-// A journey stores what decides its outcome (the choices, the loadout and the seed), not the outcome:
-// `simulateExpedition` computes it again from the record plus the same simulation inputs
-// (content, party and catalogs), however long the game was closed.
+// A journey stores what decides its outcome (the choices, the loadout, the seed and what was
+// decided on each turn of the party), not the outcome: `playExpedition` computes it again from
+// the record plus the same simulation inputs (content, party and catalogs), however long the
+// game was closed and on any device or server.
 //
-// Clock rules. The time comes from the device and is used as supplied; nothing here detects
-// a clock that was changed:
-// - Before `startedAt` the progress is clamped to zero, so a journey is never done before
-//   it set out.
-// - A clock moved forward completes it early. This is accepted while the save lives only on
-//   the device; an authoritative time needs a server and is a later step.
-//
-// Range. Times are non-negative safe integers and a duration is a positive safe integer whose
-// end (`startedAt + durationMs`) is also a safe integer, so every subtraction and comparison
-// here is exact. Anything outside is rejected instead of being rounded into an early return.
+// Time. A journey has no duration and never expires: closed, it stays as it was left until the
+// player comes back. `startedAt` and `claimedAt` come from the device and are used as supplied;
+// nothing here detects a clock that was changed, and nothing here depends on one. Times are
+// non-negative safe integers; anything else is rejected.
 
+import type { Decision } from './model';
 import { isPartyLoadout } from './party-loadout';
 import type { PartyLoadout } from './party-loadout';
 
 export type JourneyConfig = {
-  readonly durationMs: number;
   readonly maxConcurrent: number;
 };
 
-/** PROVISIONAL values, placeholders until the author decides them. Change them here only. */
+/**
+ * PROVISIONAL values, placeholders until the author decides them. Change them here only.
+ *
+ * PROVISIONAL rule, kept in this one place: the time spent away earns nothing. A journey is
+ * worth the same whether it is finished at once or after a year. `startedAt` is recorded all
+ * the same, so that the time away can be computed (`now - startedAt`) once it is to count.
+ */
 export const journeyConfig: JourneyConfig = {
-  /** How long every journey takes, whichever route it follows. */
-  durationMs: 30 * 60 * 1000,
-  /** Journeys that may be under way, or back and not yet claimed, at the same time. */
+  /** Journeys that may be under way, and not yet claimed, at the same time. */
   maxConcurrent: 1,
 };
 
@@ -43,18 +42,16 @@ export type JourneyChoice = {
 export type Journey = JourneyChoice & {
   /** Unsigned 32-bit integer, as `simulateExpedition` takes it. */
   readonly seed: number;
+  /** When the party set out. Nothing depends on it yet; see `journeyConfig`. */
   readonly startedAt: number;
-  readonly durationMs: number;
+  /**
+   * One entry for each turn of a party member played so far, in order. An unclaimed journey
+   * waits on the turn after the last entry; a claimed one went on by itself from there to its
+   * end. `playExpedition` refuses a record with a decision that its turn did not offer.
+   */
+  readonly decisions: readonly Decision[];
   /** When the outcome was handed over; `null` until then. Set once and never cleared. */
   readonly claimedAt: number | null;
-};
-
-export type JourneyProgress = {
-  /** From `durationMs` down to 0. */
-  readonly remainingMs: number;
-  /** From 0 to 1. */
-  readonly fraction: number;
-  readonly done: boolean;
 };
 
 export type Claim = {
@@ -73,15 +70,31 @@ function assertTime(time: unknown): asserts time is number {
   }
 }
 
-/** A journey that sets out at `startedAt` must also end within the safe range. */
-function assertDuration(durationMs: unknown, startedAt: number): asserts durationMs is number {
-  if (
-    !Number.isSafeInteger(durationMs) ||
-    (durationMs as number) <= 0 ||
-    !Number.isSafeInteger(startedAt + (durationMs as number))
-  ) {
-    throw new RangeError('Invalid duration');
+const decisionKeys = {
+  attack: ['actorId', 'action', 'targetId'],
+  skill: ['actorId', 'action', 'skillId'],
+} as const;
+
+/** Well-formed with no field added. Whether its turn offered it is for `playExpedition` to tell. */
+function isDecision(value: unknown): value is Decision {
+  if (value === 'auto') {
+    return true;
   }
+
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const fields = value as Record<string, unknown>;
+  const { action } = fields;
+
+  if (action !== 'attack' && action !== 'skill') {
+    return false;
+  }
+
+  const keys: readonly string[] = decisionKeys[action];
+
+  return Object.keys(fields).length === keys.length && keys.every((key) => isId(fields[key]));
 }
 
 function assertJourney(value: unknown): asserts value is Journey {
@@ -89,7 +102,7 @@ function assertJourney(value: unknown): asserts value is Journey {
     throw new TypeError('Invalid journey');
   }
 
-  const { routeId, preparationId, loadout, seed, startedAt, durationMs, claimedAt } = value as Record<string, unknown>;
+  const { routeId, preparationId, loadout, seed, startedAt, decisions, claimedAt } = value as Record<string, unknown>;
 
   if (!isId(routeId)) {
     throw new TypeError('Invalid route');
@@ -108,7 +121,10 @@ function assertJourney(value: unknown): asserts value is Journey {
   }
 
   assertTime(startedAt);
-  assertDuration(durationMs, startedAt);
+
+  if (!Array.isArray(decisions) || !decisions.every(isDecision)) {
+    throw new TypeError('Invalid decisions');
+  }
 
   if (claimedAt === null) {
     return;
@@ -116,14 +132,14 @@ function assertJourney(value: unknown): asserts value is Journey {
 
   assertTime(claimedAt);
 
-  if (claimedAt < startedAt + durationMs) {
-    throw new RangeError('Claimed before the return');
+  if (claimedAt < startedAt) {
+    throw new RangeError('Claimed before setting out');
   }
 }
 
 /**
  * Whether a value, such as one read back from storage, is a complete and consistent journey.
- * `progress`, `claim` and `canStart` throw on anything this refuses.
+ * `claim` and `canStart` throw on anything this refuses.
  */
 export function isJourney(value: unknown): value is Journey {
   try {
@@ -135,7 +151,7 @@ export function isJourney(value: unknown): value is Journey {
   }
 }
 
-/** Whether another journey may set out. One that is back but not claimed still holds its place. */
+/** Whether another journey may set out. One that is not claimed yet still holds its place. */
 export function canStart(journeys: readonly Journey[], config: JourneyConfig = journeyConfig): boolean {
   if (!Number.isInteger(config.maxConcurrent) || config.maxConcurrent < 0) {
     throw new RangeError('Invalid limit');
@@ -149,19 +165,15 @@ export function canStart(journeys: readonly Journey[], config: JourneyConfig = j
   return journeys.filter(({ claimedAt }) => claimedAt === null).length < config.maxConcurrent;
 }
 
-export function start(
-  choice: JourneyChoice,
-  seed: number,
-  now: number,
-  config: JourneyConfig = journeyConfig,
-): Journey {
+/** A journey sets out with nothing decided yet: its battle waits on the first turn of the party. */
+export function start(choice: JourneyChoice, seed: number, now: number): Journey {
   const journey = {
     routeId: choice.routeId,
     preparationId: choice.preparationId,
     loadout: choice.loadout,
     seed,
     startedAt: now,
-    durationMs: config.durationMs,
+    decisions: [],
     claimedAt: null,
   };
 
@@ -170,23 +182,29 @@ export function start(
   return journey;
 }
 
-export function progress(journey: Journey, now: number): JourneyProgress {
+/** The same journey with one more turn of the party decided. A claimed journey is closed. */
+export function decide(journey: Journey, decision: Decision): Journey {
   assertJourney(journey);
-  assertTime(now);
 
-  const elapsedMs = Math.min(journey.durationMs, Math.max(0, now - journey.startedAt));
+  if (journey.claimedAt !== null) {
+    throw new RangeError('Decided after the claim');
+  }
 
-  return {
-    remainingMs: journey.durationMs - elapsedMs,
-    fraction: elapsedMs / journey.durationMs,
-    done: elapsedMs === journey.durationMs,
-  };
+  const decided = { ...journey, decisions: [...journey.decisions, decision] };
+
+  assertJourney(decided);
+
+  return decided;
 }
 
 /**
- * Resolves the journey if it is back and its record is not claimed yet. Otherwise the journey
- * is returned as it came, so claiming early, or claiming a claimed record, changes nothing and
- * yields nothing.
+ * Resolves the journey if its record is not claimed yet. Otherwise the journey is returned as
+ * it came, so claiming a claimed record changes nothing and yields nothing. Whether the battle
+ * of the journey is over is for the caller to tell: it claims when it ends or is left to end
+ * by itself.
+ *
+ * A device clock set back since the party left reads as the moment it left, so the record
+ * never tells a claim before the departure.
  *
  * This is a pure function and remembers nothing, so "exactly once" is the caller's to keep:
  * - Pass the latest stored journey. The same unclaimed snapshot resolves on every call.
@@ -195,11 +213,12 @@ export function progress(journey: Journey, now: number): JourneyProgress {
  *   stored without the other.
  */
 export function claim(journey: Journey, now: number): Claim {
-  const { done } = progress(journey, now);
+  assertJourney(journey);
+  assertTime(now);
 
-  if (journey.claimedAt !== null || !done) {
+  if (journey.claimedAt !== null) {
     return { journey, resolved: false };
   }
 
-  return { journey: { ...journey, claimedAt: now }, resolved: true };
+  return { journey: { ...journey, claimedAt: Math.max(now, journey.startedAt) }, resolved: true };
 }

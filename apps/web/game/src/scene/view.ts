@@ -4,21 +4,20 @@
 import { fill } from '../content/texts';
 import type { Texts, UiKey } from '../content/texts';
 import { MAX_EQUIPMENT, MAX_SKILLS, assignLoadout, isPartyLoadout } from '../expedition';
-import type { Chapter, PartyLoadout } from '../expedition';
-import type { JourneyProgress } from '../expedition/journey';
+import type { Chapter, Decision, PartyLoadout, Turn } from '../expedition';
 
-import { formatRemaining } from './countdown';
 import { explainLoadout } from './explanation';
 import type { LoadoutEffect } from './explanation';
-import { sameRoster } from './state';
-import type { ActionEvent, Cast, CombatSnapshot, SceneState, Standing } from './state';
+import { sameRoster, turnToChoose } from './state';
+import type { ActionEvent, Cast, CombatSnapshot, Mode, SceneState, Standing } from './state';
 
 /** What the player asked for. The caller turns an intent into a state action. */
 export type Intent =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
   | { readonly type: 'depart'; readonly preparationId: string | null; readonly loadout: PartyLoadout }
-  | { readonly type: 'receive' }
+  | { readonly type: 'decide'; readonly decision: Exclude<Decision, 'auto'> }
+  | { readonly type: 'set-mode'; readonly mode: Mode }
   | { readonly type: 'skip' }
   | { readonly type: 'return' }
   | { readonly type: 'start-over' };
@@ -26,7 +25,10 @@ export type Intent =
 export type ViewOptions = {
   /** Rebuilt on every step. */
   readonly step: HTMLElement;
-  /** Polite live region. It changes only when an encounter starts or ends and at the outcome. */
+  /**
+   * Polite live region. It changes when an encounter starts or ends and at the outcome; while
+   * the player chooses the turns, also on each of them, with what happened since the last one.
+   */
   readonly status: HTMLElement;
   /** Holds the controls that outlive a step; hidden on the intro, where there is nothing to erase. */
   readonly controls: HTMLElement;
@@ -136,12 +138,14 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
   let shown: SceneState['step'] | null = null;
   let healths = new Map<string, HTMLElement>();
   let action: HTMLElement | null = null;
-  let wait: {
-    readonly heading: HTMLElement;
-    readonly route: HTMLElement;
-    readonly timeLeft: HTMLElement;
-    readonly meter: HTMLProgressElement;
-    readonly receive: HTMLElement;
+  /** The controls of the combat that outlive a turn. `turnTick` is the turn its choices were built for. */
+  let fight: {
+    readonly turn: HTMLElement;
+    readonly turnHeading: HTMLElement;
+    readonly choices: HTMLElement;
+    readonly takeControl: HTMLButtonElement;
+    readonly automatic: HTMLButtonElement;
+    turnTick: number | null;
   } | null = null;
 
   function healthText(target: Standing) {
@@ -277,43 +281,6 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     return group;
   }
 
-  /** The wait and the action that ends it. `updateAway` fills them in and shows whichever applies. */
-  function away() {
-    const heading = element('h2');
-    const route = element('p');
-    const timeLeft = element('p', '', 'time-left');
-    const meter = element('progress');
-    const receive = button(ui.receive, () => onIntent({ type: 'receive' }), 'primary');
-
-    meter.max = 1;
-    meter.setAttribute('aria-label', ui.journeyProgress);
-    wait = { heading, route, timeLeft, meter, receive };
-
-    return [heading, route, timeLeft, meter, receive];
-  }
-
-  /** Text is written only when it changes, so a tick that shows nothing new touches nothing. */
-  function write(node: HTMLElement, text: string) {
-    if (node.textContent !== text) {
-      node.textContent = text;
-    }
-  }
-
-  /**
-   * Runs on every tick and never moves focus. The journey can also be replaced while the
-   * step stays the same, when another tab set out again, so the route is written here too.
-   */
-  function updateAway(state: SceneState, journey: JourneyProgress) {
-    const { heading, route, timeLeft, meter, receive } = wait!;
-
-    write(heading, journey.done ? ui.backHeading : ui.awayHeading);
-    write(route, texts.routes[state.routeId!].name);
-    write(timeLeft, fill(ui.timeLeft, { time: formatRemaining(journey.remainingMs) }));
-    meter.value = journey.fraction;
-    timeLeft.hidden = journey.done;
-    receive.hidden = !journey.done;
-  }
-
   function standings(heading: string, side: Standing['side'], snapshot: CombatSnapshot) {
     const group = element('div', '', 'standings');
     const title = element('h3', heading);
@@ -326,6 +293,8 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       const item = element('li');
       const health = element('span', healthText(target), 'health');
 
+      // An attack on this target is described by it.
+      health.id = `health-${target.id}`;
       healths.set(target.id, health);
       item.append(element('span', texts.combatants[target.id]), health);
       list.append(item);
@@ -336,9 +305,26 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     return group;
   }
 
+  /**
+   * The lists and the last action, then the turn of the player and the two ways to fight.
+   * `updateCombat` fills the turn in and shows whichever of the two buttons applies.
+   */
   function combat(snapshot: CombatSnapshot) {
+    const turn = element('section', '', 'turn');
+    const turnHeading = element('h3');
+    const choices = element('div', '', 'turn-choices');
+    const takeControl = button(ui.takeControl, () => onIntent({ type: 'set-mode', mode: 'manual' }));
+    const automatic = button(ui.automatic, () => onIntent({ type: 'set-mode', mode: 'auto' }));
+
     healths = new Map();
     action = element('p', '', 'action');
+    // The heading takes focus on each turn and names the choices under it.
+    turnHeading.id = 'turn-heading';
+    turnHeading.tabIndex = -1;
+    choices.setAttribute('role', 'group');
+    choices.setAttribute('aria-labelledby', turnHeading.id);
+    turn.append(turnHeading, choices);
+    fight = { turn, turnHeading, choices, takeControl, automatic, turnTick: null };
 
     return [
       element('h2', ui.combatHeading),
@@ -346,12 +332,44 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       standings(ui.party, 'party', snapshot),
       standings(ui.enemies, 'enemy', snapshot),
       action,
+      turn,
+      takeControl,
+      automatic,
       button(ui.skip, () => onIntent({ type: 'skip' })),
     ];
   }
 
+  /** One native button for each thing the turn offers: an attack on each enemy standing, then each usable skill. */
+  function turnChoices({ actorId, targetIds, skillIds }: Turn) {
+    const attacks = targetIds.map((targetId) => {
+      const node = button(fill(ui.attackTarget, { target: texts.combatants[targetId] }), () =>
+        onIntent({ type: 'decide', decision: { actorId, action: 'attack', targetId } }),
+      );
+
+      node.setAttribute('aria-describedby', `health-${targetId}`);
+
+      return node;
+    });
+    const skills = skillIds.map((skillId) => {
+      const node = button('', () => onIntent({ type: 'decide', decision: { actorId, action: 'skill', skillId } }));
+      const name = element('span', texts.skills[skillId].name, 'choice-name');
+      const details = element('span', texts.skills[skillId].description, 'choice-details');
+
+      // Named by the skill and described by what it does: who it acts on is not chosen.
+      name.id = `turn-skill-${skillId}-name`;
+      details.id = `turn-skill-${skillId}-details`;
+      node.setAttribute('aria-labelledby', name.id);
+      node.setAttribute('aria-describedby', details.id);
+      node.append(name, details);
+
+      return node;
+    });
+
+    return [...attacks, ...skills];
+  }
+
   function reward(state: SceneState) {
-    const earned = state.result?.reward;
+    const earned = state.battle?.result?.reward;
 
     if (!earned) {
       return [element('p', ui.nothingGained)];
@@ -372,13 +390,15 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
 
   /**
    * Why it ended this way. With a loadout: the reasons that still hold, what each skill and
-   * item did, and whether the outcome would have been another without them.
+   * item did, and, for a party that fought by itself, whether the outcome would have been
+   * another without them.
    */
   function reasons(state: SceneState) {
-    const explanation = state.journey && state.result ? explainLoadout(cast, state.journey, state.result) : null;
+    const outcome = state.battle?.result;
+    const explanation = state.journey && outcome ? explainLoadout(cast, state.journey, outcome) : null;
 
-    if (!explanation || !state.result) {
-      return (state.result?.reasons ?? []).map((reason) => element('p', texts.reasons[reason]));
+    if (!explanation || !outcome) {
+      return (outcome?.reasons ?? []).map((reason) => element('p', texts.reasons[reason]));
     }
 
     const heading = element('h3', ui.loadoutHeading);
@@ -404,7 +424,8 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       ...explanation.reasons.map((reason) => element('p', texts.reasons[reason])),
       heading,
       list,
-      element('p', ui[verdictKeys[`${state.result.outcome}-${explanation.without}`]]),
+      // Nothing is said about the expedition without the loadout when there is none to compare with.
+      ...(explanation.without ? [element('p', ui[verdictKeys[`${outcome.outcome}-${explanation.without}`]])] : []),
     ];
   }
 
@@ -468,9 +489,6 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       case 'preparation': {
         return preparation(state);
       }
-      case 'away': {
-        return away();
-      }
       case 'combat': {
         return combat(snapshot);
       }
@@ -480,13 +498,10 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     }
   }
 
-  function statusText(state: SceneState, snapshot: CombatSnapshot, journey: JourneyProgress | null) {
+  /** What the live region says, or `null` to leave what it says: nothing new is to be told. */
+  function statusText(state: SceneState, snapshot: CombatSnapshot) {
     if (state.step === 'result') {
-      return state.result?.outcome === 'victory' ? ui.victory : ui.defeat;
-    }
-
-    if (state.step === 'away') {
-      return journey?.done ? ui.journeyBack : '';
+      return state.battle?.result?.outcome === 'victory' ? ui.victory : ui.defeat;
     }
 
     if (state.step !== 'combat' || snapshot.encounterId === null) {
@@ -498,8 +513,23 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     }
 
     const encounter = fill(ui.encounter, { encounter: texts.encounters[snapshot.encounterId] });
+    const opening = snapshot.ambush ? `${encounter} ${ui.ambush}` : encounter;
 
-    return snapshot.ambush ? `${encounter} ${ui.ambush}` : encounter;
+    if (state.mode === 'auto') {
+      return opening;
+    }
+
+    const turn = turnToChoose(state);
+
+    // Between two turns of the player the actions are told together, once the next turn is there.
+    if (!turn) {
+      return null;
+    }
+
+    // What happened since the party last acted, or the encounter when nobody has, and whose turn it is.
+    const told = snapshot.sinceParty.length > 0 ? snapshot.sinceParty.map(actionText).join(' ') : opening;
+
+    return `${told} ${fill(ui.turnHeading, { actor: texts.combatants[turn.actorId] })}`;
   }
 
   /** One sentence for each event of a turn. */
@@ -526,6 +556,47 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     }
   }
 
+  /**
+   * Shows the turn that waits for the player, or that the others act, and the button that
+   * changes who fights. Focus follows what was taken away: a new turn moves it to the heading
+   * of the turn, and a button that was pressed and is gone hands it to what replaces it.
+   */
+  function updateTurn(state: SceneState, moveFocus: boolean) {
+    const { turn, turnHeading, choices, takeControl, automatic } = fight!;
+    const manual = state.mode === 'manual';
+    const next = turnToChoose(state);
+    const tick = next?.tick ?? null;
+    const held = document.activeElement;
+    const lost = choices.contains(held) || (manual ? held === takeControl : held === automatic);
+
+    if (tick !== fight!.turnTick) {
+      fight!.turnTick = tick;
+      choices.replaceChildren(...(next ? turnChoices(next) : []));
+    }
+
+    write(turnHeading, next ? fill(ui.turnHeading, { actor: texts.combatants[next.actorId] }) : ui.turnWaiting);
+    turn.hidden = !manual;
+    takeControl.hidden = manual;
+    automatic.hidden = !manual;
+
+    if (!moveFocus || !lost || choices.contains(document.activeElement)) {
+      return;
+    }
+
+    if (manual) {
+      turnHeading.focus();
+    } else {
+      takeControl.focus();
+    }
+  }
+
+  /** Text is written only when it changes, so a tick that shows nothing new touches nothing. */
+  function write(node: HTMLElement, text: string) {
+    if (node.textContent !== text) {
+      node.textContent = text;
+    }
+  }
+
   function updateCombat(snapshot: CombatSnapshot) {
     // A new encounter changes the enemies, so the lists are rebuilt around the same controls.
     if (!sameRoster([...healths.keys()], snapshot.standings)) {
@@ -548,20 +619,14 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
   const startOverDialog = startOver();
 
   return {
-    /**
-     * `journey` is how far the party of the away step is. `notice` is said in the live region
-     * while the scene itself has nothing to say.
-     */
-    render(state: SceneState, snapshot: CombatSnapshot, journey: JourneyProgress | null, notice = '') {
+    /** `notice` is said in the live region while the scene itself has nothing to say. */
+    render(state: SceneState, snapshot: CombatSnapshot, notice = '') {
       const changed = state.step !== shown;
+      // The first render leaves focus alone so the page loads like any other document.
+      const moveFocus = shown !== null;
 
       if (changed) {
         const [heading, ...rest] = build(state, snapshot);
-
-        // The away step is filled in before it is shown, so its heading has its text when focused.
-        if (state.step === 'away' && journey) {
-          updateAway(state, journey);
-        }
 
         step.dataset['step'] = state.step;
         step.replaceChildren(heading, ...rest);
@@ -574,8 +639,7 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
         }
 
         // Moving focus to the new heading keeps keyboard and screen reader users in place.
-        // The first render leaves focus alone so the page loads like any other document.
-        if (shown !== null) {
+        if (moveFocus) {
           heading.tabIndex = -1;
           heading.focus();
         }
@@ -585,16 +649,14 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
 
       if (state.step === 'combat') {
         updateCombat(snapshot);
+        // A step that just took focus keeps it: its heading comes before the turn.
+        updateTurn(state, moveFocus && !changed);
       }
 
-      if (!changed && state.step === 'away' && journey) {
-        updateAway(state, journey);
-      }
+      const text = statusText(state, snapshot);
 
-      const text = statusText(state, snapshot, journey) || notice;
-
-      if (status.textContent !== text) {
-        status.textContent = text;
+      if (text !== null && status.textContent !== (text || notice)) {
+        status.textContent = text || notice;
       }
     },
   };

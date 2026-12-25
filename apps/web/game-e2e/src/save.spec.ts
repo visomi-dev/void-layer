@@ -1,10 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import { reopenAfterTheWait, saveKey, sceneUrl } from './saved-journey';
-
-// A journey takes this long; the tests move the page clock or the saved journey instead of waiting.
-const journeyTime = '30:00';
+import { longAwayMs, reopenLongAfter, reopenOnFirstTurn, saveKey, sceneUrl } from './saved-journey';
 
 const languages = [
   {
@@ -16,9 +13,7 @@ const languages = [
       safeRoute: 'The Ash Stair',
       chooseRoute: 'Take this path',
       depart: 'Set out',
-      away: 'The party is away',
-      back: 'The party is back',
-      receive: 'See what happened',
+      combat: 'The expedition',
       result: 'Aftermath',
       victory: 'The party returns with what it found.',
       safeClue: 'Rope burns',
@@ -42,9 +37,7 @@ const languages = [
       safeRoute: 'La Escalera de Ceniza',
       chooseRoute: 'Tomar este camino',
       depart: 'Partir',
-      away: 'El grupo está fuera',
-      back: 'El grupo ha vuelto',
-      receive: 'Ver qué pasó',
+      combat: 'La expedición',
       result: 'Lo que queda',
       victory: 'El grupo regresa con lo que encontró.',
       safeClue: 'Quemaduras de cuerda',
@@ -71,7 +64,7 @@ function savedGame(page: Page) {
   return page.evaluate((key) => localStorage.getItem(key), saveKey);
 }
 
-/** Takes the safe route with the preselected preparation and sets out; the party is then away. */
+/** Takes the safe route with the preselected preparation and sets out; the battle then runs by itself. */
 async function setOut(page: Page, text: Text) {
   await page.getByRole('button', { name: text.begin }).click();
 
@@ -81,16 +74,7 @@ async function setOut(page: Page, text: Text) {
 
   await page.getByRole('button', { name: text.depart }).click();
 
-  await expect(heading(page, text.away)).toBeFocused();
-}
-
-/** Brings the party back as `reopenAfterTheWait` does, and receives it. */
-async function receiveAfterTheWait(page: Page, text: Text) {
-  await reopenAfterTheWait(page);
-
-  await expect(heading(page, text.back)).toBeVisible();
-
-  await page.getByRole('button', { name: text.receive }).click();
+  await expect(heading(page, text.combat)).toBeFocused();
 }
 
 /** The result of the risky route won by the guard on the Traveller and the charm on the Elf. */
@@ -117,8 +101,6 @@ for (const { locale, text } of languages) {
       await page.goto(sceneUrl);
 
       await setOut(page, text);
-
-      await receiveAfterTheWait(page, text);
 
       await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
@@ -180,8 +162,6 @@ for (const { locale, text } of languages) {
       await expect(startOver).toBeHidden();
 
       await setOut(page, text);
-
-      await receiveAfterTheWait(page, text);
 
       await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
@@ -248,12 +228,10 @@ for (const { locale, text } of languages) {
 test.describe('closing the page', () => {
   test.use({ locale: 'en-US' });
 
-  test('during the combat reopens on its outcome', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+  test('during the battle reopens on the same turn', { tag: ['@game', '@gateway'] }, async ({ page }) => {
     const [{ text }] = languages;
-    const start = new Date('2026-01-01T00:00:00Z');
-
-    // The page runs on a controlled clock, so the combat can be held at its very start.
-    await page.clock.install({ time: start });
+    const turn = (name: string) => page.getByRole('heading', { name, level: 3 });
+    const standings = page.locator('.standings').getByRole('listitem');
 
     await page.goto(sceneUrl);
 
@@ -263,26 +241,54 @@ test.describe('closing the page', () => {
 
     await page.getByRole('button', { name: text.chooseRoute }).click();
 
-    await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
-
     await page.getByRole('button', { name: text.depart }).click();
 
-    await expect(heading(page, text.away)).toBeVisible();
+    await expect(heading(page, text.combat)).toBeFocused();
 
-    await page.clock.fastForward(journeyTime);
+    // From the first turn on, whatever the party did by itself meanwhile. In the hands of the
+    // player the battle waits on a turn for as long as it takes.
+    await reopenOnFirstTurn(page);
 
-    await page.getByRole('button', { name: text.receive }).click();
+    await expect(turn('The Elf: choose an action')).toBeVisible();
 
-    // With time stopped the combat cannot play itself out before the page is left.
-    await expect(heading(page, 'The expedition')).toBeVisible();
+    await page.getByRole('button', { name: 'Attack Gallery sentry', exact: true }).click();
 
-    await expect(page.getByRole('button', { name: 'Skip to the outcome' })).toBeVisible();
+    await expect(turn('The Traveller: choose an action')).toBeFocused();
 
-    // Seed 2 wins this route and seed 3 loses it. The reopened page shows the saved
-    // victory, so the outcome comes from the saved seed and not from the address.
+    const health = await standings.allTextContents();
+    const left = await savedGame(page);
+
+    expect(JSON.parse(left ?? '{}')).toMatchObject({
+      version: 4,
+      step: 'combat',
+      journey: { decisions: [{ actorId: 'elf', action: 'attack', targetId: 'gallery-goblin' }], claimedAt: null },
+    });
+
+    // The reopened page stands on the turn that was left, with the same wounds, and waits on it:
+    // the battle comes from the saved journey and not from the address.
     await page.goto('/play/?seed=3');
 
-    await expect(heading(page, text.result)).toBeVisible();
+    await expect(heading(page, text.combat)).toBeVisible();
+
+    await expect(turn('The Traveller: choose an action')).toBeVisible();
+
+    await expect(page.getByRole('status')).toContainText('The Traveller: choose an action');
+
+    await expect(standings).toHaveText(health);
+
+    await expect(page.getByRole('button', { name: 'Attack Gallery sentry', exact: true })).toBeVisible();
+
+    await expect(page.getByRole('button', { name: 'Automatic', exact: true })).toBeVisible();
+
+    const reopened = await savedGame(page);
+
+    expect(reopened).toBe(left);
+
+    // Seed 2 wins this route and seed 3 loses it. Left to the party from here, the saved
+    // battle is won, so the outcome comes from the saved seed too.
+    await page.getByRole('button', { name: 'Skip to the outcome' }).click();
+
+    await expect(heading(page, text.result)).toBeFocused();
 
     await expect(page.getByRole('status')).toHaveText(text.victory);
 
@@ -334,14 +340,12 @@ test.describe('closing the page', () => {
 
     await page.getByRole('button', { name: text.depart }).click();
 
-    await expect(heading(page, text.away)).toBeFocused();
+    await expect(heading(page, text.combat)).toBeFocused();
 
     // The journey records what was taken, so the page that reopens fights the same expedition.
-    const away = await savedGame(page);
+    const underWay = await savedGame(page);
 
-    expect(JSON.parse(away ?? '{}')).toMatchObject({ version: 3, step: 'away', journey: { loadout } });
-
-    await receiveAfterTheWait(page, text);
+    expect(JSON.parse(underWay ?? '{}')).toMatchObject({ version: 4, step: 'combat', journey: { loadout } });
 
     await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
@@ -363,83 +367,57 @@ test.describe('closing the page', () => {
     });
   });
 
-  test('waits out a journey across reloads and resolves it once', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+  test('leaves a battle for years and resolves it once', { tag: ['@game', '@gateway'] }, async ({ page }) => {
     const [{ text }] = languages;
-    const start = new Date('2026-01-01T00:00:00Z');
-    const receive = page.getByRole('button', { name: text.receive });
-
-    // The stopped clock moves only when the test moves it, so the time left is exact.
-    await page.clock.install({ time: start });
+    const turn = page.getByRole('heading', { name: 'choose an action', level: 3 });
+    const skip = page.getByRole('button', { name: 'Skip to the outcome' });
 
     await page.goto(sceneUrl);
 
-    await page.getByRole('button', { name: text.begin }).click();
+    await setOut(page, text);
 
-    await page.getByRole('radio', { name: text.safeRoute, exact: true }).check();
+    const left = await savedGame(page);
+    const { journey } = JSON.parse(left ?? '{}') as { journey: { startedAt: number } };
 
-    await page.getByRole('button', { name: text.chooseRoute }).click();
+    // Closed for ten years, the game reopens on the battle it left: nothing expired, nothing
+    // is waited for, and the battle goes on only when the player acts.
+    const startedAt = await reopenLongAfter(page);
 
-    await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
+    expect(startedAt).toBe(journey.startedAt - longAwayMs);
 
-    await page.getByRole('button', { name: text.depart }).click();
+    await expect(heading(page, text.combat)).toBeVisible();
 
-    await expect(heading(page, text.away)).toBeFocused();
+    await expect(turn).toBeVisible();
 
-    await expect(page.getByText('Time left: 30:00')).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('choose an action');
 
-    await page.clock.fastForward('10:00');
+    await expect(page.getByRole('button', { name: 'Automatic', exact: true })).toBeVisible();
 
-    await expect(page.getByText('Time left: 20:00')).toBeVisible();
+    const waiting = await savedGame(page);
 
-    // Closing the page does not stop the journey or bring it back early.
-    await page.reload();
-
-    await expect(heading(page, text.away)).toBeVisible();
-
-    await expect(page.getByText('Time left: 20:00')).toBeVisible();
-
-    await expect(receive).toBeHidden();
-
-    await expect(page.getByRole('status')).toBeEmpty();
-
-    await page.clock.fastForward('20:00');
-
-    await expect(page.getByRole('status')).toHaveText('The expedition is back.');
-
-    await expect(page.getByText('Time left', { exact: false })).toBeHidden();
-
-    // The heading says so too, and the tick that changed it left the focus where it was.
-    await expect(heading(page, 'The party is back')).toBeVisible();
-
-    await expect(heading(page, text.away)).toBeHidden();
-
-    // A page reopened after the return offers the same action.
-    await page.reload();
-
-    await expect(heading(page, 'The party is back')).toBeVisible();
-
-    await expect(page.getByRole('status')).toHaveText('The expedition is back.');
-
-    await receive.click();
-
-    // With time stopped the combat does not play itself out; the claim is saved already.
-    await expect(heading(page, 'The expedition')).toBeFocused();
-
-    const claimed = await savedGame(page);
-
-    expect(JSON.parse(claimed ?? '{}')).toMatchObject({
-      step: 'result',
-      journey: { claimedAt: start.getTime() + 3_600_000 + 1_800_000 },
-      clueIds: ['rope-burns'],
+    expect(JSON.parse(waiting ?? '{}')).toMatchObject({
+      version: 4,
+      step: 'combat',
+      journey: { startedAt, claimedAt: null },
+      clueIds: [],
     });
 
-    await page.getByRole('button', { name: 'Skip to the outcome' }).click();
+    await skip.click();
 
     await expect(heading(page, text.result)).toBeFocused();
 
     await expect(page.getByRole('status')).toHaveText(text.victory);
 
     await expect(page.getByText(text.safeClue)).toBeVisible();
+
+    // The record keeps when the party set out and when its outcome was claimed.
+    const claimed = await savedGame(page);
+
+    expect(JSON.parse(claimed ?? '{}')).toMatchObject({
+      step: 'result',
+      journey: { startedAt, claimedAt: expect.any(Number) },
+      clueIds: ['rope-burns'],
+    });
 
     // Reopening after the claim shows the result again and resolves nothing more.
     await page.reload();
@@ -448,7 +426,7 @@ test.describe('closing the page', () => {
 
     await expect(page.getByRole('status')).toHaveText(text.victory);
 
-    await expect(receive).toBeHidden();
+    await expect(skip).toBeHidden();
 
     const reopened = await savedGame(page);
 
@@ -499,20 +477,11 @@ test.describe('closing the page', () => {
       });
     });
 
-    // Nothing is saved here, so only a page clock can wait the journey out. Leaving the page
-    // after a combat played on that clock is slow (see `receiveAfterTheWait`), hence the time.
-    test.slow();
-
-    await page.clock.install();
-
     await page.goto(sceneUrl);
 
     await setOut(page, text);
 
-    await page.clock.fastForward(journeyTime);
-
-    await page.getByRole('button', { name: text.receive }).click();
-
+    // Nothing is saved here, and the battle is played all the same.
     await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
     await page.reload();
