@@ -14,9 +14,23 @@ type Props = {
   lang?: 'en' | 'es' | 'es-MX';
   ogType?: 'website' | 'article';
   noindex?: boolean;
+  /** The title already names the product, so no suffix is added. */
+  fullTitle?: boolean;
+  bodyClass?: string;
 };
 
-const { locale, title, description, telemetry = true, lang = locale, ogType = 'website', noindex } = Astro.props;
+const {
+  locale,
+  title,
+  description,
+  telemetry = true,
+  lang = locale,
+  ogType = 'website',
+  noindex,
+  fullTitle,
+  bodyClass,
+} = Astro.props;
+const documentTitle = fullTitle ? title : `${title} · Void Layer`;
 ---
 
 <!doctype html>
@@ -28,7 +42,7 @@ const { locale, title, description, telemetry = true, lang = locale, ogType = 'w
 
     {description && <meta name="description" content={description} />}
 
-    <title>{title} · Void Layer</title>
+    <title>{documentTitle}</title>
 
     {noindex && <meta name="robots" content="noindex" />}
 
@@ -36,7 +50,7 @@ const { locale, title, description, telemetry = true, lang = locale, ogType = 'w
 
     <meta property="og:type" content={ogType} />
 
-    <meta property="og:title" content={`${title} · Void Layer`} />
+    <meta property="og:title" content={documentTitle} />
 
     {description && <meta property="og:description" content={description} />}
 
@@ -61,7 +75,7 @@ const { locale, title, description, telemetry = true, lang = locale, ogType = 'w
     {telemetry && <SiteTelemetry />}
   </head>
 
-  <body class="min-h-screen bg-white text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50">
+  <body class:list={['min-h-screen bg-white text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50', bodyClass]}>
     <slot />
   </body>
 </html>

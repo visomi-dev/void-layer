@@ -1,23 +1,55 @@
 ---
-import Container from '../../components/container.astro';
-import Text from '../../components/text.astro';
-import Heading from '../../components/heading.astro';
-import SiteLayout from '../../layouts/site.astro';
+import '../../styles/landing.css';
+import BaseLayout from '../../layouts/base.astro';
+import BrowserPrivacy from '../../components/site/browser-privacy.astro';
+import ConsentNotice from '../../components/site/consent-notice.astro';
 import { isSiteLocale, playPath, repositoryUrl, siteCopy, sitePath } from '../../content/site';
-import BrandMark from '../../components/site/brand-mark.astro';
-import SectionHeading from '../../components/site/section-heading.astro';
-import Icon from '../../components/site/icon.astro';
-import LinkButton from '../../components/link-button.astro';
-import Link from '../../components/link.astro';
+import script from '../../scripts/landing.js?url&no-inline';
+import soul from '../../assets/landing/soul.webp?url';
+import sky from '../../assets/landing/sky.webp?url';
+import creature from '../../assets/landing/creature.webp?url';
+import goblinFar from '../../assets/landing/goblin-far.webp?url';
+import goblin from '../../assets/landing/goblin.webp?url';
+import elfFar from '../../assets/landing/elf-far.webp?url';
+import elf from '../../assets/landing/elf.webp?url';
+import battlefield from '../../assets/landing/battlefield.webp?url';
+import humanFar from '../../assets/landing/human-far.webp?url';
+import human from '../../assets/landing/human.webp?url';
+import isotype from '../../assets/landing/isotype-dark.svg?url';
+import isotypeSmall from '../../assets/landing/isotype-small-dark.svg?url';
+import logotype from '../../assets/landing/logotype-dark.svg?url';
+import logotypeOutline from '../../assets/landing/logotype-outline.svg?url';
+import monolithFar from '../../assets/landing/monolith-far.webp?url';
+import monolith from '../../assets/landing/monolith.webp?url';
+import clouds from '../../assets/landing/clouds.webp?url';
+import village from '../../assets/landing/village.webp?url';
+import rock from '../../assets/landing/rock.webp?url';
+import traveller from '../../assets/landing/traveller.webp?url';
+
 const locale = Astro.params.locale;
 if (!isSiteLocale(locale)) return new Response(null, { status: 404 });
 const labels = siteCopy[locale];
 const copy = labels.home;
+const other = locale === 'en' ? 'es' : 'en';
 const absolute = (path: string) => new URL(path, Astro.site ?? Astro.url).href;
 const canonical = absolute(sitePath(locale, 'home'));
+
+// Each doorway is the arch of the logo with three nested thresholds of light.
+const arch = 'M0 470V196C0 106 74 38 150 0C226 38 300 106 300 196V470Z';
+const thresholds = [0.86, 0.71, 0.56].map(
+  (scale) =>
+    `translate(${Math.round(1500 - 1500 * scale) / 10} ${Math.round(4700 - 4700 * scale) / 10}) scale(${scale})`,
+);
+const races = {
+  soul: { image: soul, width: 692, light: ['#17575c', '#2f8f8b', '#a5d3b9'] },
+  human: { image: human, width: 574, light: ['#c8603f', '#f0a24c', '#ffdf9a'] },
+  elf: { image: elf, width: 471, light: ['#7a4a6b', '#c98c78', '#f6cf9f'] },
+  goblin: { image: goblin, width: 590, light: ['#6e4326', '#b9772c', '#f3cd7a'] },
+};
+const anchors = ['#game', '#races', '#progress'];
 ---
 
-<SiteLayout locale={locale} page="home" title={copy.title} description={copy.description}>
+<BaseLayout locale={locale} title={copy.title} fullTitle description={copy.description} bodyClass="landing">
   <Fragment slot="head">
     <link rel="canonical" href={canonical} />
 
@@ -28,108 +60,278 @@ const canonical = absolute(sitePath(locale, 'home'));
     <link rel="alternate" hreflang="es" href={absolute(sitePath('es', 'home'))} />
 
     <link rel="alternate" hreflang="x-default" href={absolute(sitePath('en', 'home'))} />
+
+    <script is:inline type="module" src={script}></script>
   </Fragment>
 
-  <section
-    class="relative isolate overflow-hidden border-b border-zinc-200 dark:border-zinc-800"
-    aria-labelledby="hero-title"
-  >
-    <div
-      class="pointer-events-none absolute inset-y-0 right-0 -z-10 w-1/2 bg-linear-to-l from-blue-50/70 to-transparent dark:from-blue-950/25"
-      aria-hidden="true"
-    ></div>
+  <div class="page">
+    <a class="skip" href="#content">
+      {labels.skip}
+    </a>
 
-    <Container as="div" width="xl" gutter="compact" class="py-10 sm:py-12 lg:py-16">
-      <Text
-        ui-size="xs"
-        tone="accent"
-        mono
-        leading="relaxed"
-        class="mb-7 flex items-center gap-3 tracking-widest sm:text-xs"
-      >
-        <span class="h-px w-7 shrink-0 bg-current" aria-hidden="true"></span>
+    <header class="masthead" data-site-header>
+      <a class="brand" href="#top" aria-label="Void Layer">
+        <img src={isotypeSmall} alt="" width="44" height="44" />
+      </a>
 
-        {copy.eyebrow}
-      </Text>
+      <nav class="sections" aria-label={copy.sectionsLabel}>
+        {copy.sections.map((label, index) => (
+          <a href={anchors[index]}>{label}</a>
+        ))}
+      </nav>
 
-      <Heading as="h1" ui-size="hero" id="hero-title" class="max-w-3xl">
-        <BrandMark alt="Void Layer" class="h-10 w-[194px]" />
+      <nav class="language" aria-label={labels.language}>
+        <a
+          class="language-link"
+          href={sitePath(other, 'home')}
+          lang={other}
+          hreflang={other}
+          rel="alternate"
+          data-language-switcher
+        >
+          {other === 'en' ? 'English' : 'Español'}
+        </a>
+      </nav>
 
-        <span class="mt-7 block">{copy.headline}</span>
-      </Heading>
+      <a class="cta small" href={playPath}>
+        {labels.play}
+      </a>
+    </header>
 
-      <Text ui-size="lead" tone="muted" leading="relaxed" class="mt-7 max-w-2xl">
-        {copy.intro}
-      </Text>
+    <main id="content" tabindex="-1">
+      <section class="hero" id="top">
+        <div class="sky" aria-hidden="true">
+          <img class="backdrop" src={sky} alt="" width="1536" height="1690" />
 
-      <div class="mt-9 grid gap-3 sm:flex sm:flex-wrap" data-cta-group>
-        <LinkButton href={playPath} class="w-full sm:w-auto">
-          {copy.play}
+          <i class="sun"></i>
 
-          <Icon name="arrow-right" class="size-4" />
-        </LinkButton>
+          <img class="cloud far" src={clouds} alt="" width="1536" height="700" />
 
-        <LinkButton href={repositoryUrl} variant="secondary" class="w-full sm:w-auto">
-          {labels.source}
-        </LinkButton>
-      </div>
+          <img class="monolith" src={monolith} alt="" width="595" height="1500" />
 
-      <Text ui-size="sm" tone="subtle" class="mt-5">
-        {copy.status}
-      </Text>
-    </Container>
-  </section>
+          <img class="rock" src={rock} alt="" width="529" height="1000" />
 
-  <Container as="section" width="xl" gutter="compact" aria-labelledby="place-title" class="py-10 sm:py-12 lg:py-16">
-    <SectionHeading kicker={copy.placeKicker} title={copy.placeTitle} description={copy.placeBody} id="place-title" />
-  </Container>
+          <img class="cloud" src={clouds} alt="" width="1536" height="700" />
 
-  <section
-    class="border-y border-zinc-200 bg-zinc-50/70 py-10 sm:py-12 lg:py-16 dark:border-zinc-800 dark:bg-zinc-900/30"
-    aria-labelledby="expedition-title"
-  >
-    <Container as="div" width="xl" gutter="compact" class="grid items-start gap-12 lg:grid-cols-2 lg:gap-20">
-      <SectionHeading kicker={copy.expeditionKicker} title={copy.expeditionTitle} id="expedition-title" />
+          <i class="mist"></i>
+        </div>
 
-      <ol class="grid gap-8">
-        {copy.expeditionSteps.map(([title, body], i) => (
-          <li class="flex gap-5">
-            <Text
-              as="span"
-              ui-size="xs"
-              tone="accent"
-              mono
-              class="flex size-10 shrink-0 items-center justify-center rounded-full border border-zinc-300 dark:border-zinc-700"
-            >
-              0{i + 1}
-            </Text>
+        <img class="wordmark" src={logotypeOutline} alt="Void Layer" width="1600" height="347" data-hero-title />
+
+        <div class="copy">
+          <h1>{copy.headline}</h1>
+
+          <p>{copy.intro}</p>
+
+          <a class="cta" href={playPath} data-hero-cta>
+            {copy.cta}
+          </a>
+
+          <small>{copy.note}</small>
+        </div>
+      </section>
+
+      <section class="idea">
+        <div class="box">
+          <h2>{copy.ideaTitle}</h2>
+
+          <p>{copy.ideaBody}</p>
+        </div>
+      </section>
+
+      <section class="combat" id="game">
+        <div class="scene" aria-hidden="true">
+          <img class="backdrop" src={battlefield} alt="" loading="lazy" width="1536" height="2304" />
+
+          <img class="far" src={monolithFar} alt="" loading="lazy" width="197" height="500" />
+
+          <img class="creature" src={creature} alt="" loading="lazy" width="746" height="1300" />
+
+          <div class="traveller">
+            <i class="glow"></i>
+
+            <img src={traveller} alt="" loading="lazy" width="765" height="1300" />
+          </div>
+        </div>
+
+        <h2>
+          <b>{copy.combatTitle[0]}</b> <b>{copy.combatTitle[1]}</b>
+        </h2>
+
+        <ol>
+          {copy.steps.map(([title, body]) => (
+            <li>
+              <h3>{title}</h3>
+
+              <p>{body}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section class="races" id="races">
+        <div class="box">
+          <h2>
+            <b>{copy.racesTitle[0]}</b> <b>{copy.racesTitle[1]}</b>
+          </h2>
+
+          <p>{copy.racesBody}</p>
+        </div>
+
+        <ul class="doors" tabindex="0" aria-labelledby="doors-label">
+          {copy.races.map(([id, name, line, alt]) => (
+            <li class={id}>
+              <div class="doorway">
+                <svg class="door" viewBox="-6 -8 312 486" aria-hidden="true">
+                  <path d={arch} fill="#f8ebd0" stroke="#170c1c" stroke-width="6" stroke-linejoin="round" />
+
+                  <path d="M150 0C226 38 300 106 300 196V470H150Z" fill="#cfa27c" />
+
+                  {races[id].light.map((fill, index) => (
+                    <path d={arch} fill={fill} transform={thresholds[index]} />
+                  ))}
+                </svg>
+
+                <img src={races[id].image} alt={alt} loading="lazy" width={races[id].width} height="1300" />
+              </div>
+
+              <h3>{name}</h3>
+
+              <p>{line}</p>
+            </li>
+          ))}
+        </ul>
+
+        <span id="doors-label" hidden>
+          {copy.racesLabel}
+        </span>
+
+        <p class="note">{copy.racesNote}</p>
+      </section>
+
+      <section class="village">
+        <div class="box">
+          <div class="village-art" aria-hidden="true">
+            <img src={village} alt="" loading="lazy" width="1140" height="1500" />
+
+            <i class="glow glow-1"></i>
+
+            <i class="glow glow-2"></i>
+
+            <img class="walker walker-1" src={humanFar} alt="" loading="lazy" width="149" height="340" />
+
+            <img class="walker walker-2" src={goblinFar} alt="" loading="lazy" width="145" height="340" />
+
+            <img class="walker walker-3" src={elfFar} alt="" loading="lazy" width="116" height="340" />
+          </div>
+
+          <div class="aside">
+            <h2>{copy.worldTitle}</h2>
+
+            <p class="lead">{copy.worldBody}</p>
+
+            <dl>
+              {copy.promises.map(([term, detail]) => (
+                <>
+                  <dt>{term}</dt>
+
+                  <dd>{detail}</dd>
+                </>
+              ))}
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <section class="progress" id="progress">
+        <img class="tower" src={monolith} alt="" aria-hidden="true" loading="lazy" width="595" height="1500" />
+
+        <div class="box">
+          <h2>{copy.progressTitle}</h2>
+
+          <div class="columns">
+            <div class="now">
+              <h3>{copy.nowTitle}</h3>
+
+              <ul>
+                {copy.now.map((item) => (
+                  <li>{item}</li>
+                ))}
+              </ul>
+            </div>
 
             <div>
-              <Heading as="h3" ui-size="sm">
-                {title}
-              </Heading>
+              <h3>{copy.laterTitle}</h3>
 
-              <Text ui-size="sm" tone="muted" leading="relaxed" class="mt-2">
-                {body}
-              </Text>
+              <ul>
+                {copy.later.map((item) => (
+                  <li>{item}</li>
+                ))}
+              </ul>
             </div>
-          </li>
-        ))}
-      </ol>
-    </Container>
-  </section>
+          </div>
 
-  <Container as="section" width="xl" gutter="compact" aria-labelledby="state-title" class="py-10 sm:py-12 lg:py-16">
-    <SectionHeading kicker={copy.stateKicker} title={copy.stateTitle} description={copy.stateBody} id="state-title" />
+          <p>{copy.progressBody}</p>
 
-    <Link
-      href={repositoryUrl}
-      underline="none"
-      class="mt-7 inline-flex min-h-11 items-center gap-2 text-sm font-semibold"
-    >
-      {copy.stateLink}
+          <a class="cta light" href={repositoryUrl}>
+            {copy.codeLink}
+          </a>
+        </div>
+      </section>
 
-      <Icon name="arrow-right" class="size-4" />
-    </Link>
-  </Container>
-</SiteLayout>
+      <section class="questions">
+        <div class="box">
+          <h2>{copy.questionsTitle}</h2>
+
+          <div>
+            {copy.questions.map(([question, answer]) => (
+              <details>
+                <summary>{question}</summary>
+
+                <p>{answer}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section class="closing">
+        <div class="threshold" aria-hidden="true">
+          <img src={isotype} alt="" loading="lazy" width="512" height="512" />
+        </div>
+
+        <div class="box">
+          <h2>{copy.closingTitle}</h2>
+
+          <p>{copy.closingBody}</p>
+
+          <a class="cta" href={playPath}>
+            {copy.cta}
+          </a>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="notices">
+    <ConsentNotice locale={locale} />
+
+    <BrowserPrivacy locale={locale} />
+  </div>
+
+  <div class="page">
+    <footer class="foot">
+      <img src={logotype} alt="Void Layer" loading="lazy" width="1600" height="337" />
+
+      <nav aria-label={labels.footerProject}>
+        <a href={playPath}>{labels.play}</a>
+
+        <a href={repositoryUrl}>{copy.code}</a>
+
+        <a href={`/${locale}/privacy/`}>{copy.privacy}</a>
+      </nav>
+
+      <small>© {new Date().getUTCFullYear()} Void Layer</small>
+    </footer>
+  </div>
+</BaseLayout>

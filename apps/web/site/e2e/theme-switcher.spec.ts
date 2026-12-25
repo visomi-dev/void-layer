@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 import { siteHosts } from './support/origins';
 
 for (const [adapter, path] of [
-  ['Astro', '/en/'],
+  // The privacy page keeps the shared header with the theme control.
+  ['Astro', '/en/privacy/'],
   ['Angular', `${siteHosts.AUTH_ORIGIN}/en/sign-in`],
 ]) {
   test(`${adapter} page colors follow the theme icon timing`, { tag: '@site' }, async ({ page }) => {
