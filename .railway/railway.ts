@@ -109,9 +109,9 @@ export default defineRailway(() => {
     domains: [
       { domain: 'void-layer.visomi.dev', port: 8080 },
       { domain: 'auth-void-layer.visomi.dev', port: 8080 },
-      // App and vault hosts are interim pending docs/architecture/adr/origin-layout.md.
+      // The app host is interim pending docs/architecture/adr/origin-layout.md.
+      // The vault host has no custom domain. The gateway requires its origin variables at startup.
       { domain: 'app-void-layer.visomi.dev', port: 8080 },
-      { domain: 'vault-void-layer.visomi.dev', port: 8080 },
     ],
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile', watchPatterns },
     deploy: {
