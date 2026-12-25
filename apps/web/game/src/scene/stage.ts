@@ -5,17 +5,9 @@ import { Texture } from 'pixi.js';
 import { computed, createApp, defineScene, GraphicsObject, onInit, signal, SpriteObject, tween } from 'pixora';
 import type { Graphics, Scene, Scope, Signal } from 'pixora';
 
-import {
-  artFigures,
-  artUrl,
-  characterDraw,
-  characterIds,
-  FIGURE_HEIGHT,
-  loadArtTexture,
-  placeArt,
-  textureSize,
-} from '../characters';
-import type { CharacterId, FigureKey } from '../characters';
+import { characterDraw, characterIds, FIGURE_HEIGHT, placeArt, textureSize } from '../characters';
+import type { ArtPlacement, CharacterId, FigureKey } from '../characters';
+import { artUrl, loadArtTexture } from '../characters/textures';
 
 import { stageSlots } from './layout';
 import type { Standing } from './state';
@@ -39,9 +31,22 @@ const BAR_GAP = 12;
 // enough for a phone, and it keeps the tallest figure under 400 pixels.
 const MAX_PIXELS_PER_UNIT = 4;
 const LUNGE = 12;
+// A file that has neither loaded nor failed after this long gives way to the mock figure.
+const ART_TIMEOUT_MS = 10_000;
 
 function isCharacterId(figureId: string): figureId is CharacterId {
   return (characterIds as readonly string[]).includes(figureId);
+}
+
+/** The figure a combatant shows on its side of the stage, with its art when it has one. */
+function stageFigure(figureId: string, side: Standing['side']) {
+  if (!isCharacterId(figureId)) {
+    return undefined;
+  }
+
+  const key: FigureKey = { characterId: figureId, projection: 'eye-level', view: side === 'party' ? 'right' : 'left' };
+
+  return { key, placement: placeArt(key, NOMINAL_HEIGHT) };
 }
 
 function drawBackdrop(graphics: Graphics) {
@@ -71,6 +76,9 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
   const lunges = new Map<string, Signal<number>>();
   // Art file to its texture, or to 'failed' when it could not be drawn; absent while it loads.
   const textures = signal<ReadonlyMap<string, Texture | 'failed'>>(new Map());
+  /** Files whose load has started, so each is requested once. */
+  const requested = new Set<string>();
+  let pixelsPerUnit = 1;
   let scope: Scope | undefined;
 
   function addSlot(scene: Scene, side: Standing['side'], index: number, baseX: number) {
@@ -78,17 +86,7 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
     const target = computed(() => standings.value.filter((candidate) => candidate.side === side)[index]);
     // Redraw a figure only when another character takes the slot, not on every hit.
     const figureId = computed(() => target.value?.figureId);
-    const figure = computed(() => {
-      const characterId = figureId.value;
-
-      if (characterId === undefined || !isCharacterId(characterId)) {
-        return undefined;
-      }
-
-      const key: FigureKey = { characterId, projection: 'eye-level', view: side === 'party' ? 'right' : 'left' };
-
-      return { key, placement: placeArt(key, NOMINAL_HEIGHT) };
-    });
+    const figure = computed(() => (figureId.value === undefined ? undefined : stageFigure(figureId.value, side)));
     const sprite = computed(() => {
       const placement = figure.value?.placement;
       const texture = placement && textures.value.get(placement.art.file);
@@ -149,8 +147,14 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
     scene.add(GraphicsObject, {
       inputs: {
         x,
-        // The bar sits above the figure's art whether or not it has loaded, so it never jumps.
-        y: computed(() => GROUND - (figure.value?.placement?.rise ?? NOMINAL_HEIGHT) - BAR_GAP),
+        // The bar sits above the figure's art, also while it loads, so it does not jump when the
+        // art arrives; it sits above the mock when that is what the slot draws.
+        y: computed(() => {
+          const placement = figure.value?.placement;
+          const drawsArt = placement && textures.value.get(placement.art.file) !== 'failed';
+
+          return GROUND - (drawsArt ? placement.rise : NOMINAL_HEIGHT) - BAR_GAP;
+        }),
         draw: (graphics) => {
           if (target.value) {
             drawHealthBar(graphics, target.value);
@@ -160,23 +164,40 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
     });
   }
 
-  /** Draws each art file once, one after another and the party's first. A failure leaves the mock figure. */
-  async function loadArt(pixelsPerUnit: number) {
-    for (const key of artFigures()) {
-      const placement = key.projection === 'eye-level' ? placeArt(key, NOMINAL_HEIGHT) : undefined;
+  /**
+   * Starts drawing an art file unless that has started already. Each file settles on its own:
+   * a failure, or a file that does not answer in time, leaves the mock figure. A file that
+   * still arrives after its time ran out replaces the mock.
+   */
+  function loadArt(placement: ArtPlacement) {
+    const { file } = placement.art;
 
-      if (!placement || textures.value.has(placement.art.file)) {
-        continue;
-      }
-
-      const { file } = placement.art;
-      const url = artUrl(file);
-      const { width, height } = textureSize(placement, pixelsPerUnit);
-      const loading = url ? loadArtTexture(url, width, height).catch(() => 'failed' as const) : 'failed';
-      const texture = await loading;
-
-      textures.value = new Map(textures.value).set(file, texture);
+    if (requested.has(file)) {
+      return;
     }
+
+    requested.add(file);
+
+    const settle = (texture: Texture | 'failed') => {
+      textures.value = new Map(textures.value).set(file, texture);
+    };
+    const url = artUrl(file);
+
+    if (!url) {
+      settle('failed');
+
+      return;
+    }
+
+    const { width, height } = textureSize(placement, pixelsPerUnit);
+    const timeout = window.setTimeout(() => settle('failed'), ART_TIMEOUT_MS);
+
+    void loadArtTexture(url, width, height)
+      .catch(() => 'failed' as const)
+      .then((texture) => {
+        window.clearTimeout(timeout);
+        settle(texture);
+      });
   }
 
   const stageScene = defineScene((scene) => {
@@ -206,14 +227,23 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
     throw error;
   }
 
-  const pixelsPerUnit = (mount.clientWidth / WIDTH) * (window.devicePixelRatio || 1);
-
-  // The stage is usable at once; the figures appear as their art arrives.
-  void loadArt(Math.min(MAX_PIXELS_PER_UNIT, Math.max(1, pixelsPerUnit)));
+  pixelsPerUnit = Math.min(
+    MAX_PIXELS_PER_UNIT,
+    Math.max(1, (mount.clientWidth / WIDTH) * (window.devicePixelRatio || 1)),
+  );
 
   return {
     show: (next) => {
       standings.value = next;
+
+      // Only the art of the figures on the stage is fetched; they appear as it arrives.
+      for (const { figureId, side } of next) {
+        const placement = stageFigure(figureId, side)?.placement;
+
+        if (placement) {
+          loadArt(placement);
+        }
+      }
     },
     strike: (combatantId) => {
       const actor = standings.value.find(({ id }) => id === combatantId);

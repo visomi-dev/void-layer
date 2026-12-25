@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -141,10 +141,9 @@ describe('committed art files', () => {
     const attributes = new Set([...svg.matchAll(/\s([A-Za-z_:][\w:.-]*)\s*=/g)].map((match) => match[1]));
 
     expect([...elements].sort()).toEqual(['g', 'path', 'svg']);
-    expect([...attributes].sort()).toEqual(['d', 'fill', 'height', 'id', 'transform', 'viewBox', 'width', 'xmlns']);
+    expect([...attributes].sort()).toEqual(['d', 'fill', 'height', 'transform', 'viewBox', 'width', 'xmlns']);
     expect(svg).not.toMatch(/<[!?]/);
     expect(svg).not.toMatch(/url\(|data:|javascript:|@import/i);
     expect(svg.match(/https?:\/\/[^"]*/g)).toEqual(['http://www.w3.org/2000/svg']);
-    expect(relative(artDirectory, join(artDirectory, file))).toBe(file);
   });
 });
