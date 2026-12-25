@@ -6,6 +6,7 @@ export { NavItem } from './layout/nav-item';
 export { Navbar } from './layout/navbar';
 export { Topbar } from './layout/topbar/topbar';
 export { Sidebar } from './layout/sidebar/sidebar';
+export { BrandMark } from './layout/brand-mark/brand-mark';
 export { AppShell } from './layout/app-shell/app-shell';
 export { Button, BusyButton } from './actions/button';
 export { LinkButton } from './actions/link-button';

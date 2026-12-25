@@ -2,7 +2,9 @@
 import '../styles/global.css';
 import SiteTelemetry from '../components/site/telemetry.astro';
 import favicon from '../../../../../assets/brand/favicon.svg?url';
-import darkFavicon from '../../../../../assets/brand/favicon-dark.svg?url';
+import faviconIco from '../../../../../assets/brand/favicon.ico?url';
+import appleTouchIcon from '../../../../../assets/brand/apple-touch-icon-180.png?url';
+import ogImage from '../../../../../assets/brand/og-image-1200x630.png?url';
 
 type Props = {
   locale: 'en' | 'es';
@@ -25,21 +27,31 @@ const { locale, title, description, telemetry = true, lang = locale, ogType = 'w
 
     {description && <meta name="description" content={description} />}
 
-    <title>{title} · Visomi Stack</title>
+    <title>{title} · Void Layer</title>
 
-    <meta property="og:site_name" content="Visomi Stack" />
+    <meta property="og:site_name" content="Void Layer" />
 
     <meta property="og:type" content={ogType} />
 
-    <meta property="og:title" content={`${title} · Visomi Stack`} />
+    <meta property="og:title" content={`${title} · Void Layer`} />
 
     {description && <meta property="og:description" content={description} />}
 
     <meta property="og:locale" content={{ en: 'en_US', es: 'es_ES', 'es-MX': 'es_MX' }[lang]} />
 
-    <link rel="icon" type="image/svg+xml" href={favicon} />
+    <meta property="og:image" content={new URL(ogImage, Astro.site ?? Astro.url).href} />
 
-    <link rel="icon" type="image/svg+xml" href={darkFavicon} media="(prefers-color-scheme: dark)" />
+    <meta property="og:image:width" content="1200" />
+
+    <meta property="og:image:height" content="630" />
+
+    <link rel="icon" href={faviconIco} sizes="16x16 32x32 48x48" />
+
+    <link rel="icon" type="image/svg+xml" href={favicon} sizes="any" />
+
+    <link rel="apple-touch-icon" href={appleTouchIcon} sizes="180x180" />
+
+    <link rel="manifest" href="/manifest.webmanifest" />
 
     <slot name="head" />
 

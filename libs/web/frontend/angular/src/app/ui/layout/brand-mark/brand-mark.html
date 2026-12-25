@@ -1,0 +1,9 @@
+@for (suffix of ['', '-dark']; track suffix) {
+  <picture class="size-full" [class]="suffix ? 'hidden dark:block' : 'block dark:hidden'">
+    @if (variant() === 'responsive') {
+      <source media="(min-width: 640px)" [srcset]="'/brand/logotype-small' + suffix + '.svg'" />
+    }
+
+    <img [src]="'/brand/' + assetName() + suffix + '.svg'" alt="Void Layer" class="size-full object-contain" />
+  </picture>
+}

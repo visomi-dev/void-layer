@@ -16,7 +16,7 @@
         "tsConfig": "apps/web/vault/tsconfig.app.json",
         "assets": [
           {
-            "glob": "*.svg",
+            "glob": "{favicon.svg,favicon.ico,apple-touch-icon-180.png,isotype-small*.svg,logotype-small*.svg}",
             "input": "assets/brand",
             "output": "brand"
           }
@@ -130,6 +130,12 @@
     }
   },
   "namedInputs": {
-    "default": ["{projectRoot}/**/*", "sharedGlobals", "{workspaceRoot}/assets/brand/*.svg"]
+    "default": [
+      "{projectRoot}/**/*",
+      "sharedGlobals",
+      "{workspaceRoot}/assets/brand/*.svg",
+      "{workspaceRoot}/assets/brand/favicon.ico",
+      "{workspaceRoot}/assets/brand/apple-touch-icon-180.png"
+    ]
   }
 }

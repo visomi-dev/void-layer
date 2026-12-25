@@ -147,14 +147,14 @@
 /* An external image keeps SVG mask IDs isolated across simultaneous indicators. */
 @utility ui-loader {
   background-color: currentColor;
-  mask-image: url('./assets/brand/visomi-loader-smil.svg');
+  mask-image: url('./assets/brand/void-layer-loader-mono-smil.svg');
   mask-position: center;
   mask-repeat: no-repeat;
   mask-size: contain;
   mask-mode: alpha;
 
   @media (prefers-reduced-motion: reduce) {
-    mask-image: url('./assets/brand/isotype.svg');
+    mask-image: url('./assets/brand/isotype-mono-small.svg');
   }
 }
 

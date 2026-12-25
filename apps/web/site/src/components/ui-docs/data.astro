@@ -1,5 +1,6 @@
 ---
-import isotype from '../../../../../../assets/brand/isotype.svg?url';
+import isotype from '../../../../../../assets/brand/isotype-small.svg?url';
+import darkIsotype from '../../../../../../assets/brand/isotype-small-dark.svg?url';
 import Text from '../text.astro';
 import { uiDocs, type UiLocale } from '../../ui-docs';
 import Badge from '../badge.astro';
@@ -32,7 +33,7 @@ const tones = ['neutral', 'accent', 'success', 'warning', 'danger'] as const;
   id="avatar"
   locale={locale}
   angular={
-    '<span appUI="avatar" uiSize="md" role="img" aria-label="Morgan Lee">ML</span>\n<img appUI src="brand/isotype.svg" alt="Demo workspace" />'
+    '<span appUI="avatar" uiSize="md" role="img" aria-label="Morgan Lee">ML</span>\n<img appUI src="brand/isotype-small.svg" alt="Demo workspace" />'
   }
   astro={'<Avatar label="Morgan Lee" ui-size="md">ML</Avatar>\n<Avatar src={isotype} label="Demo workspace" />'}
 >
@@ -47,7 +48,13 @@ const tones = ['neutral', 'accent', 'success', 'warning', 'danger'] as const;
       ML
     </Avatar>
 
-    <Avatar label={labels.workspace} src={isotype} class="dark:[&_img]:invert" />
+    <span class="inline-flex dark:hidden">
+      <Avatar label={labels.workspace} src={isotype} />
+    </span>
+
+    <span class="hidden dark:inline-flex">
+      <Avatar label={labels.workspace} src={darkIsotype} />
+    </span>
   </div>
 </Preview>
 

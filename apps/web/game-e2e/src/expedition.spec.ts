@@ -26,6 +26,27 @@ for (const { locale, lang, message } of languages) {
 
         expect(response?.status()).toBe(200);
 
+        const iconLinks = page.locator('link[rel="icon"], link[rel="apple-touch-icon"]');
+
+        await expect(iconLinks).toHaveCount(3);
+
+        const icons = await iconLinks.all();
+
+        for (const icon of icons) {
+          const iconHref = await icon.getAttribute('href');
+          const href = iconHref ?? '';
+
+          expect(href).toMatch(/^\/play\/assets\/(?:favicon|apple-touch-icon-180)-[\w-]{8}\.(?:svg|ico|png)$/);
+          const asset = await page.evaluate(async (path) => {
+            const result = await fetch(path);
+
+            return { status: result.status, type: result.headers.get('content-type') };
+          }, href);
+
+          expect(asset.status).toBe(200);
+          expect(asset.type).toMatch(/^image\//);
+        }
+
         await expect(page.locator('main')).toHaveAttribute('data-rendered', '');
 
         await expect(page.locator('canvas')).toBeVisible();

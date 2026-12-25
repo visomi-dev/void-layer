@@ -16,6 +16,7 @@ import { Router, RouterLink, RouterLinkActive, RouterOutlet, type IsActiveMatchO
 import {
   Alert,
   AppShell,
+  BrandMark,
   Sidebar,
   Topbar,
   NavItem,
@@ -49,6 +50,7 @@ type WorkspaceItem = { surface: 'app' | 'vault'; path: string; label: string; ic
     ConsentNotice,
     PrivacyLink,
     AppShell,
+    BrandMark,
     Sidebar,
     Topbar,
     NavItem,

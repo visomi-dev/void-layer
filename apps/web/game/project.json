@@ -16,7 +16,13 @@
     "build": {
       "command": "vite build",
       "cache": true,
-      "inputs": ["production", { "externalDependencies": ["vite", "pixora", "pixi.js"] }],
+      "inputs": [
+        "production",
+        "{workspaceRoot}/assets/brand/favicon.svg",
+        "{workspaceRoot}/assets/brand/favicon.ico",
+        "{workspaceRoot}/assets/brand/apple-touch-icon-180.png",
+        { "externalDependencies": ["vite", "pixora", "pixi.js"] }
+      ],
       "outputs": ["{workspaceRoot}/dist/apps/web/game"],
       "options": { "cwd": "apps/web/game" }
     },

@@ -44,7 +44,7 @@ test(
           .getByRole('link', { name: 'Vault example', exact: true }),
       ).toHaveAttribute('aria-current', 'page');
 
-      await expect(shell.getByRole('img', { name: 'Visomi Stack' })).toBeVisible();
+      await expect(shell.getByRole('img', { name: 'Void Layer' })).toBeVisible();
 
       await page.evaluate(() => document.fonts.ready);
 

@@ -206,6 +206,15 @@ for (const width of [360, 1280]) {
 
       await expect(page.locator('html')).toHaveClass(theme === 'dark' ? 'dark' : '');
 
+      const brandedAvatar = page.locator('#avatar [data-preview] img:visible');
+
+      await expect(brandedAvatar).toHaveCount(1);
+
+      await expect(brandedAvatar).toHaveAttribute(
+        'src',
+        theme === 'dark' ? /isotype-small-dark\.[^/]+\.svg$/ : /isotype-small\.[^/]+\.svg$/,
+      );
+
       await page.evaluate(() => document.fonts.ready);
 
       const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
@@ -214,7 +223,7 @@ for (const width of [360, 1280]) {
 
       const centeredLoader = page.locator('#loader [data-preview] .ui-loader.justify-self-center');
 
-      await expect(centeredLoader).toHaveCSS('mask-image', /visomi-loader-smil/);
+      await expect(centeredLoader).toHaveCSS('mask-image', /void-layer-loader-mono-smil/);
 
       const busyButtons = await page.locator('[data-busy-examples] button').all();
 
@@ -225,7 +234,7 @@ for (const width of [360, 1280]) {
           return { mask: style.maskImage, ink: style.backgroundColor, color: getComputedStyle(element).color };
         });
 
-        expect(indicator.mask).toContain('visomi-loader-smil');
+        expect(indicator.mask).toContain('void-layer-loader-mono-smil');
         expect(indicator.ink).toBe(indicator.color);
 
         const busyBox = await button.boundingBox();
@@ -245,12 +254,12 @@ for (const width of [360, 1280]) {
 
       await page.emulateMedia({ reducedMotion: 'reduce' });
 
-      await expect(centeredLoader).toHaveCSS('mask-image', /isotype/);
+      await expect(centeredLoader).toHaveCSS('mask-image', /isotype-mono-small/);
 
       for (const button of busyButtons) {
         const mask = await button.evaluate((element) => getComputedStyle(element, '::after').maskImage);
 
-        expect(mask).toContain('isotype');
+        expect(mask).toContain('isotype-mono-small');
       }
 
       const ordinaryButton = page.locator('#button [data-preview] button').first();
