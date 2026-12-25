@@ -109,7 +109,11 @@ SDK or merging code does not authorize applying a plan or enabling telemetry.
 Keep environment-specific selections and credentials in operator-controlled
 configuration, outside the public documentation.
 
-After a release passes its health checks, verify the four public origins.
+After a release passes its health checks, the command below checks all four
+public origins. The vault host currently has no custom domain or DNS record, so
+the public smoke check cannot pass until the host is registered and its DNS
+record is in place. The CI container job exercises all four hosts through a
+loopback endpoint using test hostnames.
 
 ```sh
 node tools/deployment/smoke.mjs https://void-layer.visomi.dev https://auth-void-layer.visomi.dev https://app-void-layer.visomi.dev https://vault-void-layer.visomi.dev
@@ -135,12 +139,14 @@ The gateway requires these exact HTTPS origins in production.
 | `VAULT_ORIGIN`       | `https://vault-void-layer.visomi.dev` |
 
 The app and vault hosts are interim pending the [origin layout ADR](architecture/adr/origin-layout.md).
+The vault host currently has no registered custom domain.
 The site origin serves the built game at `/play/` and its fingerprinted assets
 under `/play/assets/`.
 
 The Railway project is `void-layer` and builds the gateway and worker from
-`visomi-dev/void-layer`. The Railway definition lists all four custom domains on the gateway and their
-hostnames in `NG_ALLOWED_HOSTS`. An operator must provision and verify the
+`visomi-dev/void-layer`. The Railway definition lists the three registered
+custom domains (site, auth, and app) on the gateway and all four hostnames in
+`NG_ALLOWED_HOSTS`. An operator must provision and verify the
 corresponding DNS records. The gateway derives the relying-party IDs from the
 auth and vault origins. Railway declares the same values as `AUTH_RP_ID`
 (`auth-void-layer.visomi.dev`) and `VAULT_RP_ID` (`vault-void-layer.visomi.dev`).
