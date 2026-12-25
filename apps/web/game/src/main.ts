@@ -10,6 +10,7 @@ import { resolveLocale } from './messages';
 import { SAVE_KEY, createSaveSlot, createSaveStore } from './save';
 import { clockTime, untilNextSecond } from './scene/countdown';
 import { randomSeed, seedFromSearch } from './scene/seed';
+import { createShell } from './scene/shell';
 import { createStage } from './scene/stage';
 import { attackPlayed, combatSnapshot, expeditionOf, reduce } from './scene/state';
 import { createView } from './scene/view';
@@ -47,6 +48,13 @@ const view = createView({
   cast,
   onIntent,
 });
+const shell = createShell({
+  nav: document.querySelector<HTMLElement>('#views')!,
+  step: document.querySelector<HTMLElement>('#step')!,
+  panel: document.querySelector<HTMLElement>('#panel')!,
+  texts: texts[locale],
+  cast,
+});
 /** About the saved game: it was rejected, or could not be erased. Shown until the next action. */
 let notice = '';
 let state = restore();
@@ -67,6 +75,7 @@ function paint() {
   const journey = state.step === 'away' && state.journey ? progress(state.journey, now()) : null;
 
   view.render(state, snapshot, journey, notice);
+  shell.render(state);
   // The stage is empty while the party is out and shows it again once it is back.
   stage?.show(journey && !journey.done ? [] : snapshot.standings);
 
@@ -131,6 +140,8 @@ function onIntent(intent: Intent) {
   // acting at the same instant can still both write, and rewards stay deduplicated then.
   if (slot.stale()) {
     adopt();
+    // The game on screen is another one now; the expeditions show where it is.
+    shell.open('expeditions');
 
     return;
   }
@@ -143,6 +154,11 @@ function onIntent(intent: Intent) {
 
   if (intent.type !== 'receive') {
     apply(intent);
+
+    // Starting over is asked from any view and lands on the intro, which the expeditions view shows.
+    if (intent.type === 'start-over') {
+      shell.open('expeditions');
+    }
 
     return;
   }

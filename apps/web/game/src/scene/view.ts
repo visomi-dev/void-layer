@@ -65,7 +65,7 @@ const verdictKeys = {
   'defeat-victory': 'loadoutCostly',
 } as const satisfies Record<string, UiKey>;
 
-function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', className = '') {
+export function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', className = '') {
   const node = document.createElement(tag);
 
   node.textContent = text;

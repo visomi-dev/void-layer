@@ -26,6 +26,20 @@ export type Texts = {
 };
 
 export type UiKey =
+  // PROVISIONAL labels of the four views; the author may rename them.
+  | 'viewsLabel'
+  | 'viewExpeditions'
+  | 'viewParty'
+  | 'viewResults'
+  | 'viewStory'
+  | 'statHealth'
+  | 'statAttack'
+  | 'statDefense'
+  | 'statSpeed'
+  | 'path'
+  | 'resultsEmpty'
+  | 'finalPending'
+  | 'finalWon'
   | 'begin'
   | 'routesHeading'
   | 'routesHint'
@@ -98,6 +112,19 @@ export type UiKey =
 
 const en: Texts = {
   ui: {
+    viewsLabel: 'Views',
+    viewExpeditions: 'Expeditions',
+    viewParty: 'Party',
+    viewResults: 'Results',
+    viewStory: 'Story',
+    statHealth: 'Health',
+    statAttack: 'Attack',
+    statDefense: 'Defense',
+    statSpeed: 'Speed',
+    path: 'Path',
+    resultsEmpty: 'Nothing earned yet.',
+    finalPending: 'Final encounter: not won yet.',
+    finalWon: 'Final encounter: won.',
     begin: 'Go to the crossing',
     routesHeading: 'Choose a path',
     routesHint: 'Each path meets a different danger and brings back something different.',
@@ -258,6 +285,19 @@ const en: Texts = {
 
 const es: Texts = {
   ui: {
+    viewsLabel: 'Vistas',
+    viewExpeditions: 'Expediciones',
+    viewParty: 'Grupo',
+    viewResults: 'Resultados',
+    viewStory: 'Historia',
+    statHealth: 'Salud',
+    statAttack: 'Ataque',
+    statDefense: 'Defensa',
+    statSpeed: 'Velocidad',
+    path: 'Camino',
+    resultsEmpty: 'Todavía no has conseguido nada.',
+    finalPending: 'Encuentro final: sin vencer todavía.',
+    finalWon: 'Encuentro final: vencido.',
     begin: 'Ir al cruce',
     routesHeading: 'Elige un camino',
     routesHint: 'Cada camino encuentra un peligro distinto y trae de vuelta algo distinto.',

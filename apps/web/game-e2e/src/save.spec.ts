@@ -1,12 +1,10 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// The seed fixes every expedition, so the safe route is won with the first preparation.
-const sceneUrl = '/play/?seed=2';
-const saveKey = 'void-layer:save';
+import { reopenAfterTheWait, saveKey, sceneUrl } from './saved-journey';
+
 // A journey takes this long; the tests move the page clock or the saved journey instead of waiting.
 const journeyTime = '30:00';
-const journeyMs = 30 * 60_000;
 
 const languages = [
   {
@@ -86,27 +84,9 @@ async function setOut(page: Page, text: Text) {
   await expect(heading(page, text.away)).toBeFocused();
 }
 
-/**
- * Brings the party back without a page clock: the saved journey is moved into the past and
- * the page reopened on it, as after half an hour away. Then the party is received.
- *
- * A combat that plays itself is drawn frame by frame. On a page clock those frames come from
- * timers the browser does not pace, and leaving the page afterwards takes several seconds
- * with the software renderer of the phone project: enough to run a test out of time. Tests
- * that reload after a played combat therefore run on the real clock.
- */
+/** Brings the party back as `reopenAfterTheWait` does, and receives it. */
 async function receiveAfterTheWait(page: Page, text: Text) {
-  await page.evaluate(
-    ([key, elapsedMs]) => {
-      const saved = JSON.parse(localStorage.getItem(key) ?? '') as { journey: { startedAt: number } };
-
-      saved.journey.startedAt -= elapsedMs;
-      localStorage.setItem(key, JSON.stringify(saved));
-    },
-    [saveKey, journeyMs] as const,
-  );
-
-  await page.reload();
+  await reopenAfterTheWait(page);
 
   await expect(heading(page, text.back)).toBeVisible();
 
