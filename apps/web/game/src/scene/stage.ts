@@ -1,11 +1,21 @@
 // The picture of the scene: backdrop, figures and health bars on a Pixora canvas.
 // It carries no text or controls and stays inert; the DOM view says everything it shows.
 
-import { computed, createApp, defineScene, GraphicsObject, onInit, signal, tween } from 'pixora';
+import { Texture } from 'pixi.js';
+import { computed, createApp, defineScene, GraphicsObject, onInit, signal, SpriteObject, tween } from 'pixora';
 import type { Graphics, Scene, Scope, Signal } from 'pixora';
 
-import { characterDraw, characterIds, FIGURE_HEIGHT } from '../characters';
-import type { CharacterId } from '../characters';
+import {
+  artFigures,
+  artUrl,
+  characterDraw,
+  characterIds,
+  FIGURE_HEIGHT,
+  loadArtTexture,
+  placeArt,
+  textureSize,
+} from '../characters';
+import type { CharacterId, FigureKey } from '../characters';
 
 import { stageSlots } from './layout';
 import type { Standing } from './state';
@@ -21,8 +31,13 @@ const WIDTH = 320;
 const HEIGHT = 200;
 const GROUND = 172;
 const FIGURE_SCALE = 1.5;
+/** Height on the stage of the mock figure, and of an illustrated figure of reference stature. */
+const NOMINAL_HEIGHT = FIGURE_HEIGHT * FIGURE_SCALE;
 const BAR_WIDTH = 36;
-const BAR_Y = GROUND - FIGURE_HEIGHT * FIGURE_SCALE - 12;
+const BAR_GAP = 12;
+// Textures are drawn for the density of the screen, up to this many pixels per scene unit:
+// enough for a phone, and it keeps the tallest figure under 400 pixels.
+const MAX_PIXELS_PER_UNIT = 4;
 const LUNGE = 12;
 
 function isCharacterId(figureId: string): figureId is CharacterId {
@@ -54,6 +69,8 @@ function drawHealthBar(graphics: Graphics, target: Standing) {
 export async function createStage(mount: HTMLElement): Promise<Stage> {
   const standings = signal<readonly Standing[]>([]);
   const lunges = new Map<string, Signal<number>>();
+  // Art file to its texture, or to 'failed' when it could not be drawn; absent while it loads.
+  const textures = signal<ReadonlyMap<string, Texture | 'failed'>>(new Map());
   let scope: Scope | undefined;
 
   function addSlot(scene: Scene, side: Standing['side'], index: number, baseX: number) {
@@ -61,7 +78,25 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
     const target = computed(() => standings.value.filter((candidate) => candidate.side === side)[index]);
     // Redraw a figure only when another character takes the slot, not on every hit.
     const figureId = computed(() => target.value?.figureId);
+    const figure = computed(() => {
+      const characterId = figureId.value;
+
+      if (characterId === undefined || !isCharacterId(characterId)) {
+        return undefined;
+      }
+
+      const key: FigureKey = { characterId, projection: 'eye-level', view: side === 'party' ? 'right' : 'left' };
+
+      return { key, placement: placeArt(key, NOMINAL_HEIGHT) };
+    });
+    const sprite = computed(() => {
+      const placement = figure.value?.placement;
+      const texture = placement && textures.value.get(placement.art.file);
+
+      return placement && texture && texture !== 'failed' ? { placement, texture } : undefined;
+    });
     const x = computed(() => baseX + lunge.value);
+    const alpha = computed(() => (target.value && target.value.health > 0 ? 1 : 0.25));
 
     lunges.set(`${side}-${index}`, lunge);
     scene.add(GraphicsObject, {
@@ -69,22 +104,53 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
         x,
         y: GROUND,
         scale: FIGURE_SCALE,
-        alpha: computed(() => (target.value && target.value.health > 0 ? 1 : 0.25)),
+        alpha,
         draw: (graphics) => {
-          const characterId = figureId.value;
+          const current = figure.value;
 
-          if (characterId === undefined || !isCharacterId(characterId)) {
+          // The mock stands in only for a figure without art, or whose art failed to load;
+          // nothing is drawn while the art is still loading.
+          if (!current || (current.placement && textures.value.get(current.placement.art.file) !== 'failed')) {
             return;
           }
 
-          characterDraw({ characterId, projection: 'eye-level', view: side === 'party' ? 'right' : 'left' })(graphics);
+          characterDraw(current.key)(graphics);
         },
+      },
+    });
+    scene.add(SpriteObject, {
+      inputs: {
+        x,
+        y: GROUND,
+        alpha,
+        visible: computed(() => sprite.value !== undefined),
+        texture: computed(() => sprite.value?.texture ?? Texture.EMPTY),
+        anchor: computed(() => {
+          const [anchorX, anchorY] = sprite.value?.placement.art.anchor ?? [0, 0];
+
+          return { x: anchorX, y: anchorY };
+        }),
+        scale: computed(() => {
+          const shown = sprite.value;
+
+          if (!shown) {
+            return 1;
+          }
+
+          const scaleX = shown.placement.width / shown.texture.width;
+
+          return {
+            x: shown.placement.art.mirrored ? -scaleX : scaleX,
+            y: shown.placement.height / shown.texture.height,
+          };
+        }),
       },
     });
     scene.add(GraphicsObject, {
       inputs: {
         x,
-        y: BAR_Y,
+        // The bar sits above the figure's art whether or not it has loaded, so it never jumps.
+        y: computed(() => GROUND - (figure.value?.placement?.rise ?? NOMINAL_HEIGHT) - BAR_GAP),
         draw: (graphics) => {
           if (target.value) {
             drawHealthBar(graphics, target.value);
@@ -92,6 +158,25 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
         },
       },
     });
+  }
+
+  /** Draws each art file once, one after another and the party's first. A failure leaves the mock figure. */
+  async function loadArt(pixelsPerUnit: number) {
+    for (const key of artFigures()) {
+      const placement = key.projection === 'eye-level' ? placeArt(key, NOMINAL_HEIGHT) : undefined;
+
+      if (!placement || textures.value.has(placement.art.file)) {
+        continue;
+      }
+
+      const { file } = placement.art;
+      const url = artUrl(file);
+      const { width, height } = textureSize(placement, pixelsPerUnit);
+      const loading = url ? loadArtTexture(url, width, height).catch(() => 'failed' as const) : 'failed';
+      const texture = await loading;
+
+      textures.value = new Map(textures.value).set(file, texture);
+    }
   }
 
   const stageScene = defineScene((scene) => {
@@ -120,6 +205,11 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
 
     throw error;
   }
+
+  const pixelsPerUnit = (mount.clientWidth / WIDTH) * (window.devicePixelRatio || 1);
+
+  // The stage is usable at once; the figures appear as their art arrives.
+  void loadArt(Math.min(MAX_PIXELS_PER_UNIT, Math.max(1, pixelsPerUnit)));
 
   return {
     show: (next) => {

@@ -86,6 +86,25 @@ function collectErrors(page: Page) {
   return errors;
 }
 
+/** The illustrated figures of the stage, as Vite fingerprints them: one file per character of the first scene. */
+const figureArtPath = /^\/play\/assets\/(?:left|right)-[\w-]{8}\.svg$/;
+const figureArtFiles = 5;
+
+/** Records where the page sends requests and how its figure art is answered. */
+function collectRequests(page: Page) {
+  const origins = new Set<string>();
+  const art: { status: number; type: string | undefined }[] = [];
+
+  page.on('request', (request) => origins.add(new URL(request.url()).origin));
+  page.on('response', (response) => {
+    if (figureArtPath.test(new URL(response.url()).pathname)) {
+      art.push({ status: response.status(), type: response.headers()['content-type'] });
+    }
+  });
+
+  return { origins, art };
+}
+
 /** Moves focus to the next control, checks that it is the expected one and activates it. */
 async function tabTo(page: Page, role: 'button' | 'radio', name: string, key?: 'Enter') {
   const control = page.getByRole(role, { name, exact: true });
@@ -112,6 +131,7 @@ for (const { locale, lang, text } of languages) {
 
     test('renders the first scene through the gateway', { tag: ['@game', '@gateway'] }, async ({ page }) => {
       const errors = collectErrors(page);
+      const requests = collectRequests(page);
       const response = await page.goto('/play/');
 
       expect(response?.status()).toBe(200);
@@ -121,6 +141,16 @@ for (const { locale, lang, text } of languages) {
       await expect(page.locator('canvas')).toBeVisible();
 
       await expect(page.locator('canvas')).toHaveAttribute('inert', '');
+
+      // The stage draws its figures from art served by the game's own origin, under its policy.
+      await expect.poll(() => requests.art).toHaveLength(figureArtFiles);
+
+      for (const file of requests.art) {
+        expect(file.status).toBe(200);
+        expect(file.type).toMatch(/^image\/svg\+xml\b/);
+      }
+
+      expect([...requests.origins]).toEqual([new URL(page.url()).origin]);
 
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
 
