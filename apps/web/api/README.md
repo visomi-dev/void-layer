@@ -242,6 +242,41 @@ Factor kinds are `email`, `totp`, and `recovery_code`. Public session handles ar
 not SIDs and cannot be used as cookies. No IP address or user agent is retained as
 session metadata. Password/Google removal may end the current session.
 
+## Journeys
+
+`src/journeys` is the authoritative record of the game's expeditions. A journey belongs to one
+account and stores what decides its outcome: the route, the preparation, a server-chosen seed
+and the server's start time. It has no duration; it is away until the account claims it.
+
+| Route                      | Result                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `POST /journeys`           | 201 with the journey; 409 `journey_limit_reached` while another one is unclaimed. |
+| `GET /journeys`            | 200 with the account's 20 newest journeys.                                        |
+| `GET /journeys/:id`        | 200 with the journey; 404 `journey_not_found`.                                    |
+| `POST /journeys/:id/claim` | 200 with the stored journey and `resolved`; 404 `journey_not_found`.              |
+
+Every route requires a verified full session; mutations also require the Origin and CSRF proof.
+The account comes only from the session, and another account's journey reads as not found.
+
+PostgreSQL keeps both guarantees, so they hold across API instances, tabs and retries:
+
+- One unclaimed journey per account: the partial unique index `game_journeys_unclaimed_key`.
+- A journey is claimed once: the claim is one `UPDATE ... WHERE claimed_at IS NULL`. `resolved`
+  only says which call recorded it: exactly one call receives `true`; any other, simultaneous or
+  later, receives the same stored record with `false`. The stored record is the hand-over, so a
+  client applies the outcome from any claimed record it has not applied yet, not only when
+  `resolved` is `true`; otherwise a lost response would never deliver it. When rewards exist,
+  they are written in the same transaction as that update.
+
+`startedAt`, `claimedAt` and `awayMs` use the database clock; the device clock is never read.
+Route and preparation ids are validated only as short slugs, because the server does not hold
+the game content. It does not compute the outcome or any reward either: the outcome is
+deterministic from the returned route, preparation and seed. The game client does not call
+these routes yet. The split-origin gateway allowlists API paths per surface
+(`apps/web/gateway/src/surface-api.ts`) and `/journeys` is on none of them, so today only the
+standalone API and the single-origin gateway serve it; it is allowlisted on one surface when the
+client is wired.
+
 ## Service composition
 
 `createAuthentication()` creates a separate `injection-js` graph per runtime using

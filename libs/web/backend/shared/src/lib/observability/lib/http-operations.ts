@@ -110,6 +110,10 @@ export const httpOperations = {
   cloud_redeem_share_link: 'cloud.share.link.redeem',
   cloud_share_with_email: 'cloud.share.email',
   cloud_remove_reader: 'cloud.readers.remove',
+  journeys_start: 'api.journeys.start',
+  journeys_list: 'api.journeys.list',
+  journeys_read: 'api.journeys.read',
+  journeys_claim: 'api.journeys.claim',
 } as const satisfies Record<string, FeatureOperation>;
 
 const otherOperations = [

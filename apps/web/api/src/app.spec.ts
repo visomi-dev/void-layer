@@ -163,6 +163,11 @@ describe('API composition', () => {
     const result = await dispatch(createApp(), '/auth/session');
 
     expect(result).toEqual({ status: 503, body: { error: 'authentication_unavailable' }, poweredBy: undefined });
+
+    await expect(dispatch(createApp(), '/journeys')).resolves.toMatchObject({
+      status: 503,
+      body: { error: 'authentication_unavailable' },
+    });
   });
   it('trusts forwarded headers only for explicitly configured proxy addresses', () => {
     expect(createApp().get('trust proxy')).toBe(false);

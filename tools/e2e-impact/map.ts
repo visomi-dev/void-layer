@@ -147,6 +147,8 @@ export const sourceTags = {
   'apps/web/api/src/openapi*.ts': ['@api'],
   'apps/web/api/src/observability/**': ['@observability'],
   'apps/web/api/src/assets/**': ['@api'],
+  // No browser journey uses these routes yet; the API suite covers their startup and migration.
+  'apps/web/api/src/journeys/**': ['@api'],
   'apps/web/api/src/access/**': ['@persistence-access', ...vaultTags, '@cloud'],
   'apps/web/api/src/auth/email/**': ['@otp'],
   'apps/web/api/src/auth/google/**': ['@google'],
@@ -238,6 +240,7 @@ export const sourceTags = {
   'libs/backend/db/src/lib/backup-objects.ts': ['@backup'],
   'libs/backend/db/src/lib/schema-persistence*.ts': [...vaultTags, '@cloud'],
   'libs/backend/db/src/lib/schema-blog.ts': ['@blog'],
+  'libs/backend/db/src/lib/schema-game*.ts': ['@api'],
   'libs/backend/db/src/lib/schema-visits*.ts': ['@telemetry'],
 } as const;
 

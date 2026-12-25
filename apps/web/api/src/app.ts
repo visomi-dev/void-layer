@@ -17,6 +17,8 @@ import { authErrorHandler, createAuthRouter } from './auth/router';
 import type { AuthRuntime } from './auth/runtime';
 import { apiOperationContracts, createOpenApiDocument, documentationContract, homeContract } from './openapi';
 import { createExampleRouter, examplePath } from './example/router';
+import { journeysPath } from './journeys/contract';
+import { createJourneysRouter } from './journeys/router';
 import { createObservabilityRouter, observabilityPath, privateObservability } from './observability/router';
 
 export { createAuthentication } from './auth/runtime';
@@ -90,9 +92,10 @@ function registerAuthentication(app: ReturnType<typeof express>, options: AppOpt
     }
 
     app.use('/auth', createAuthRouter(options.auth), authErrorHandler);
+    app.use(journeysPath, createJourneysRouter(options.auth), authErrorHandler);
     app.use(observabilityPath, createObservabilityRouter(options.auth, process.env));
   } else {
-    app.use('/auth', unavailableAuthentication);
+    app.use(['/auth', journeysPath], unavailableAuthentication);
   }
 }
 

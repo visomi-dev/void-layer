@@ -19,6 +19,7 @@ import { loginPasswordSchema, newPasswordSchema } from './auth/password/schema';
 import { SessionResponses } from './auth/sessions/response';
 import { AUTHORIZATION_POLICY, Authorization, denyPermissions } from './auth/shared/authorization';
 import { exampleContracts } from './example/router';
+import { journeysApiContracts } from './journeys/contract';
 import { observabilityContracts } from './observability/router';
 import { apiOperationContracts, authContracts, createOpenApiDocument } from './openapi';
 
@@ -106,8 +107,16 @@ describe('authentication contracts and injectable HTTP controllers', () => {
     expect(standalone.body.servers).toEqual([{ url: '/' }]);
     expect(embedded.body.servers).toEqual([{ url: '/api' }]);
     expect(Object.keys(standalone.body.paths!)).toHaveLength(
-      new Set([...authContracts, ...observabilityContracts].map((contract) => contract.path)).size + 2,
+      new Set([...authContracts, ...journeysApiContracts, ...observabilityContracts].map((contract) => contract.path))
+        .size + 2,
     );
+    expect(standalone.body.paths!['/journeys/{id}/claim'].post).toMatchObject({
+      operationId: 'journeys_claim',
+      security: [
+        { sessionCookie: [], csrf: [] },
+        { localSessionCookie: [], csrf: [] },
+      ],
+    });
     for (const contract of observabilityContracts) {
       expect(standalone.body.paths![contract.path].get).toMatchObject({
         operationId: contract.operationId,
