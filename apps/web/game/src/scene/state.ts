@@ -2,9 +2,10 @@
 // much of the combat has been played back. No DOM, rendering, clock or randomness: the
 // current time arrives in the actions that need it.
 
-import type { Chapter, CombatEvent, Combatant, ExpeditionResult } from '../expedition';
+import { equip } from '../expedition';
+import type { CombatEvent, Combatant, ExpeditionInput, ExpeditionResult, PartyLoadout } from '../expedition';
 import { canStart, claim, start } from '../expedition/journey';
-import type { Journey } from '../expedition/journey';
+import type { Journey, JourneyChoice } from '../expedition/journey';
 
 /** `away`: the party has set out and is not back, or is back and has not been received yet. */
 export type Step = 'intro' | 'routes' | 'preparation' | 'away' | 'combat' | 'result';
@@ -31,7 +32,13 @@ export type SceneAction =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
   /** Sets out at `now`. The outcome is not decided here: it is computed when the party is received. */
-  | { readonly type: 'depart'; readonly preparationId: string | null; readonly seed: number; readonly now: number }
+  | {
+      readonly type: 'depart';
+      readonly preparationId: string | null;
+      readonly loadout: PartyLoadout;
+      readonly seed: number;
+      readonly now: number;
+    }
   /** Receives the party once it is back. `result` is the expedition simulated from the journey. */
   | { readonly type: 'receive'; readonly now: number; readonly result: ExpeditionResult }
   /** Plays back the next tick of the combat. */
@@ -82,12 +89,12 @@ function playTo(state: SceneState, played: number): SceneState {
 type ActionOf<Type extends SceneAction['type']> = Extract<SceneAction, { readonly type: Type }>;
 
 /** The party leaves on the chosen route, unless a journey already holds the only place. */
-function setOut(state: SceneState, { preparationId, seed, now }: ActionOf<'depart'>): SceneState {
+function setOut(state: SceneState, { preparationId, loadout, seed, now }: ActionOf<'depart'>): SceneState {
   if (state.routeId === null || !canStart(state.journey ? [state.journey] : [])) {
     return state;
   }
 
-  const journey = start({ routeId: state.routeId, preparationId }, seed, now);
+  const journey = start({ routeId: state.routeId, preparationId, loadout }, seed, now);
 
   return { ...state, step: 'away', preparationId, journey };
 }
@@ -191,7 +198,15 @@ export function sameRoster(renderedIds: readonly string[], standings: readonly S
   return renderedIds.length === standings.length && standings.every(({ id }, index) => id === renderedIds[index]);
 }
 
-export type Cast = { readonly chapter: Chapter; readonly party: readonly Combatant[] };
+/** The chapter, the party before it takes anything, and the skills and items it may take. */
+export type Cast = Pick<ExpeditionInput, 'chapter' | 'equipment' | 'party' | 'skills'>;
+
+/** The expedition that a journey stands for: its choices and seed, fought with the loadout it took. */
+export function expeditionOf(cast: Cast, journey: JourneyChoice & { readonly seed: number }): ExpeditionInput {
+  const { routeId, preparationId, loadout, seed } = journey;
+
+  return { ...cast, party: equip(cast.party, loadout), routeId, preparationId, seed };
+}
 
 type EncounterStarted = Extract<CombatEvent, { type: 'encounter-started' }>;
 

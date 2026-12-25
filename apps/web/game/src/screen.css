@@ -146,6 +146,34 @@ legend {
   font-size: 0.9375rem;
 }
 
+.assignment {
+  display: grid;
+  gap: 0.25rem;
+  border: 1px solid #5e4c7a;
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.75rem;
+}
+
+.assignment .choice-details {
+  grid-column: auto;
+}
+
+select {
+  min-height: 2.75rem;
+  border: 1px solid #5e4c7a;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #141222;
+  color: inherit;
+  font: inherit;
+}
+
+.effects {
+  display: grid;
+  gap: 0.25rem;
+  padding-left: 1.25rem;
+}
+
 button {
   min-height: 2.75rem;
   border: 1px solid #5e4c7a;

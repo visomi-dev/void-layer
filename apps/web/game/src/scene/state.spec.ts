@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chapter, Combatant, ExpeditionResult } from '../expedition';
 import { journeyConfig } from '../expedition/journey';
 
-import { attackPlayed, combatSnapshot, initialState, reduce, sameRoster } from './state';
+import { attackPlayed, combatSnapshot, expeditionOf, initialState, reduce, sameRoster } from './state';
 import type { SceneAction, SceneState } from './state';
 
 const hero: Combatant = { id: 'hero', figureId: 'traveller', maxHealth: 20, attack: 5, defense: 1, speed: 5 };
@@ -77,6 +77,7 @@ const BACK = SET_OUT + journeyConfig.durationMs;
 const journey = {
   routeId: 'low',
   preparationId: 'rest',
+  loadout: [],
   seed: 7,
   startedAt: SET_OUT,
   durationMs: journeyConfig.durationMs,
@@ -85,7 +86,7 @@ const journey = {
 const setOut: readonly SceneAction[] = [
   { type: 'begin' },
   { type: 'choose-route', routeId: 'low' },
-  { type: 'depart', preparationId: 'rest', seed: 7, now: SET_OUT },
+  { type: 'depart', preparationId: 'rest', loadout: [], seed: 7, now: SET_OUT },
 ];
 /** Up to the start of the combat: the party sets out, comes back and is received. */
 const depart: readonly SceneAction[] = [...setOut, { type: 'receive', now: BACK, result: victory }];
@@ -110,7 +111,7 @@ describe('scene state', () => {
   it('ignores actions that do not belong to the current step', () => {
     const ignored: readonly SceneAction[] = [
       { type: 'choose-route', routeId: 'low' },
-      { type: 'depart', preparationId: null, seed: 7, now: SET_OUT },
+      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
       { type: 'receive', now: BACK, result: victory },
       { type: 'advance' },
       { type: 'skip' },
@@ -175,7 +176,7 @@ describe('scene state', () => {
     const state = play([
       { type: 'begin' },
       { type: 'choose-route', routeId: 'high' },
-      { type: 'depart', preparationId: null, seed: 7, now: SET_OUT },
+      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
       { type: 'receive', now: BACK, result: defeat },
       { type: 'skip' },
     ]);
@@ -239,8 +240,53 @@ describe('journey', () => {
     });
   });
 
+  it('records in the journey what each member took, and nothing when nothing was taken', () => {
+    const loadout = [{ memberId: 'hero', skillIds: ['brace'], equipmentIds: ['plate'] }];
+    const equipped = play([
+      ...setOut.slice(0, 2),
+      { type: 'depart', preparationId: null, loadout, seed: 7, now: SET_OUT },
+    ]);
+
+    expect(equipped).toMatchObject({ step: 'away', journey: { ...journey, preparationId: null, loadout } });
+    expect(play(setOut).journey?.loadout).toEqual([]);
+  });
+
+  it('refuses a loadout over the limits instead of setting out with it', () => {
+    const loadout = [{ memberId: 'hero', skillIds: ['a', 'b', 'c'], equipmentIds: [] }];
+    const atPreparation = play(setOut.slice(0, 2));
+
+    expect(() =>
+      reduce(atPreparation, { type: 'depart', preparationId: null, loadout, seed: 7, now: SET_OUT }),
+    ).toThrow('Invalid loadout');
+  });
+
+  it('fights the expedition of a journey with the party as it set out', () => {
+    const equipment = [{ id: 'plate', bonus: { defense: 9 } }];
+    const loadout = [{ memberId: 'hero', skillIds: [], equipmentIds: ['plate'] }];
+    const input = expeditionOf({ ...cast, equipment }, { ...journey, loadout });
+
+    expect(input).toEqual({
+      chapter,
+      equipment,
+      party: [{ ...hero, skillIds: [], equipmentIds: ['plate'] }],
+      routeId: 'low',
+      preparationId: 'rest',
+      seed: 7,
+    });
+    expect(expeditionOf(cast, journey)).toEqual({
+      chapter,
+      party: [hero],
+      routeId: 'low',
+      preparationId: 'rest',
+      seed: 7,
+    });
+  });
+
   it('keeps the choice of leaving unprepared', () => {
-    const unprepared = play([...setOut.slice(0, 2), { type: 'depart', preparationId: null, seed: 7, now: SET_OUT }]);
+    const unprepared = play([
+      ...setOut.slice(0, 2),
+      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
+    ]);
 
     expect(unprepared).toMatchObject({ step: 'away', preparationId: null, journey: { preparationId: null } });
   });
@@ -284,7 +330,7 @@ describe('journey', () => {
     const ignored: readonly SceneAction[] = [
       { type: 'begin' },
       { type: 'choose-route', routeId: 'high' },
-      { type: 'depart', preparationId: null, seed: 8, now: BACK },
+      { type: 'depart', preparationId: null, loadout: [], seed: 8, now: BACK },
       { type: 'advance' },
       { type: 'skip' },
       { type: 'return' },
@@ -299,7 +345,7 @@ describe('journey', () => {
     const held = { ...play(setOut.slice(0, 2)), journey };
 
     expect(journeyConfig.maxConcurrent).toBe(1);
-    expect(reduce(held, { type: 'depart', preparationId: null, seed: 8, now: BACK })).toBe(held);
+    expect(reduce(held, { type: 'depart', preparationId: null, loadout: [], seed: 8, now: BACK })).toBe(held);
   });
 
   it('drops the claimed journey with its result, and all of it on starting over', () => {
@@ -315,7 +361,7 @@ describe('journey', () => {
     const again = play(
       [
         { type: 'choose-route', routeId: 'high' },
-        { type: 'depart', preparationId: null, seed: 9, now: BACK + 10 },
+        { type: 'depart', preparationId: null, loadout: [], seed: 9, now: BACK + 10 },
       ],
       play([...depart, { type: 'skip' }]),
     );

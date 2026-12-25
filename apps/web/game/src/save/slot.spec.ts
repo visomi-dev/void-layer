@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { firstScene, startingParty } from '../content/first-scene';
+import { equipment, firstScene, skills, startingParty } from '../content/first-scene';
 import { simulateExpedition } from '../expedition';
 import { journeyConfig, progress } from '../expedition/journey';
-import { initialState, reduce } from '../scene/state';
+import { expeditionOf, initialState, reduce } from '../scene/state';
 import type { SceneState } from '../scene/state';
 
 import { SAVE_VERSION, decode, encode } from './codec';
 import { createSaveSlot } from './slot';
 import type { SaveStore } from './storage';
 
-const cast = { chapter: firstScene, party: startingParty };
+const cast = { chapter: firstScene, party: startingParty, skills, equipment };
 const atRoutes = reduce(initialState, { type: 'begin' });
 const atPreparation = reduce(atRoutes, { type: 'choose-route', routeId: 'ash-stair' });
 const newerSave = JSON.stringify({ version: SAVE_VERSION + 1, chapters: [] });
@@ -18,7 +18,13 @@ const SET_OUT = 1_000_000;
 const BACK = SET_OUT + journeyConfig.durationMs;
 // With this seed the party wins the safe route after the first preparation.
 const result = simulateExpedition({ ...cast, routeId: 'ash-stair', preparationId: 'bind-wounds', seed: 2 });
-const away = reduce(atPreparation, { type: 'depart', preparationId: 'bind-wounds', seed: 2, now: SET_OUT });
+const away = reduce(atPreparation, {
+  type: 'depart',
+  preparationId: 'bind-wounds',
+  loadout: [],
+  seed: 2,
+  now: SET_OUT,
+});
 
 /** A store that can be told to fail, as a full or blocked storage does. */
 function memoryStore(text: string | null = null) {
@@ -237,6 +243,35 @@ describe('save slot', () => {
 
     // The playback itself writes nothing more: the first save already told its end.
     expect(memory.writes).toBe(2);
+  });
+
+  it('receives, after a reload on the wait, the outcome of the loadout chosen at departure', () => {
+    const { store } = memoryStore();
+    const slot = createSaveSlot(cast, store);
+    const loadout = [
+      { memberId: 'traveller', skillIds: ['steady-guard'], equipmentIds: [] },
+      { memberId: 'elf', skillIds: [], equipmentIds: ['charm'] },
+    ];
+    const atRisky = reduce(atRoutes, { type: 'choose-route', routeId: 'bell-gallery' });
+
+    slot.load();
+    slot.save(reduce(atRisky, { type: 'depart', preparationId: null, loadout, seed: 2, now: SET_OUT }));
+
+    // The page that reopens has only the stored journey to simulate from, as `main.ts` does.
+    const reopened = createSaveSlot(cast, store);
+    const { state } = reopened.load();
+    const outcome = simulateExpedition(expeditionOf(cast, state.journey!));
+    const received = reduce(state, { type: 'receive', now: BACK, result: outcome });
+
+    expect(state.journey?.loadout).toEqual(loadout);
+    expect(outcome.outcome).toBe('victory');
+    // With nothing taken the same journey is lost, so the victory is the loadout's.
+    expect(simulateExpedition(expeditionOf(cast, { ...state.journey!, loadout: [] })).outcome).toBe('defeat');
+
+    reopened.save(received);
+
+    expect(reopen(store)).toEqual({ state: reduce(received, { type: 'skip' }), rejected: false });
+    expect(reopen(store).state).toMatchObject({ result: { outcome: 'victory' }, clueIds: ['first-toll'] });
   });
 
   it('resolves once when the receive action is activated twice', () => {

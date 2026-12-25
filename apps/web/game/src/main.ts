@@ -2,7 +2,7 @@ import './screen.css';
 // Install PixiJS's CSP-compatible shader binding before creating its renderer.
 import 'pixi.js/unsafe-eval';
 
-import { firstScene, startingParty } from './content/first-scene';
+import { equipment, firstScene, skills, startingParty } from './content/first-scene';
 import { texts } from './content/texts';
 import { simulateExpedition } from './expedition';
 import { progress } from './expedition/journey';
@@ -11,7 +11,7 @@ import { SAVE_KEY, createSaveSlot, createSaveStore } from './save';
 import { clockTime, untilNextSecond } from './scene/countdown';
 import { randomSeed, seedFromSearch } from './scene/seed';
 import { createStage } from './scene/stage';
-import { attackPlayed, combatSnapshot, reduce } from './scene/state';
+import { attackPlayed, combatSnapshot, expeditionOf, reduce } from './scene/state';
 import { createView } from './scene/view';
 import type { Stage } from './scene/stage';
 import type { SceneAction, SceneState } from './scene/state';
@@ -29,7 +29,7 @@ const MAX_TICK_MS = 350;
 const now = () => clockTime(Date.now());
 const mount = document.querySelector<HTMLElement>('#game')!;
 const locale = resolveLocale(navigator.language);
-const cast = { chapter: firstScene, party: startingParty };
+const cast = { chapter: firstScene, party: startingParty, skills, equipment };
 // `?seed=<n>` fixes the expeditions that set out from now on. It does not replace a saved
 // game: a restored result keeps the seed it was fought with.
 const fixedSeed = seedFromSearch(location.search);
@@ -44,6 +44,7 @@ const view = createView({
   controls: document.querySelector<HTMLElement>('#controls')!,
   texts: texts[locale],
   chapter: firstScene,
+  cast,
   onIntent,
 });
 /** About the saved game: it was rejected, or could not be erased. Shown until the next action. */
@@ -135,7 +136,7 @@ function onIntent(intent: Intent) {
   }
 
   if (intent.type === 'depart') {
-    apply({ type: 'depart', preparationId: intent.preparationId, seed: fixedSeed ?? randomSeed(), now: now() });
+    apply({ ...intent, seed: fixedSeed ?? randomSeed(), now: now() });
 
     return;
   }
@@ -150,10 +151,8 @@ function onIntent(intent: Intent) {
     return;
   }
 
-  // The journey decides the expedition: its choices and seed tell the same outcome on any device clock.
-  const { routeId, preparationId, seed } = state.journey;
-
-  apply({ type: 'receive', now: now(), result: simulateExpedition({ ...cast, routeId, preparationId, seed }) });
+  // The journey decides the expedition: its choices, loadout and seed tell the same outcome on any device clock.
+  apply({ type: 'receive', now: now(), result: simulateExpedition(expeditionOf(cast, state.journey)) });
 }
 
 async function startStage() {

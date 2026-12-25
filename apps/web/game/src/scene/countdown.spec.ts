@@ -22,7 +22,7 @@ describe('clock time', () => {
 
   it('always hands the journey rules a time they accept', () => {
     for (const reading of [-1, 0.5, Number.NaN, Number.NEGATIVE_INFINITY, Number.MAX_VALUE]) {
-      const journey = start({ routeId: 'route-a', preparationId: null }, 7, clockTime(reading));
+      const journey = start({ routeId: 'route-a', preparationId: null, loadout: [] }, 7, clockTime(reading));
 
       expect(progress(journey, clockTime(reading)).done).toBe(false);
     }

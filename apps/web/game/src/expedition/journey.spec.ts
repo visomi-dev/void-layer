@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { canStart, claim, isJourney, journeyConfig, progress, start } from './journey';
 import type { Journey, JourneyConfig } from './journey';
 
-import { simulateExpedition } from './index';
+import { equip, simulateExpedition } from './index';
 import type { Chapter, Combatant } from './index';
 
 const START = 1_000_000;
 const MAX = Number.MAX_SAFE_INTEGER;
 const config: JourneyConfig = { durationMs: 1000, maxConcurrent: 1 };
-const choice = { routeId: 'route-a', preparationId: 'preparation-a' };
+const choice = { routeId: 'route-a', preparationId: 'preparation-a', loadout: [] };
 
 const party: readonly Combatant[] = [
   { id: 'member-a', figureId: 'figure-a', maxHealth: 30, attack: 8, defense: 2, speed: 5 },
@@ -52,6 +52,7 @@ describe('start', () => {
     expect(start(choice, 7, START, config)).toEqual({
       routeId: 'route-a',
       preparationId: 'preparation-a',
+      loadout: [],
       seed: 7,
       startedAt: START,
       durationMs: 1000,
@@ -59,8 +60,23 @@ describe('start', () => {
     });
   });
 
+  it('records what each member took', () => {
+    const loadout = [{ memberId: 'member-a', skillIds: ['skill-a'], equipmentIds: ['item-b'] }];
+
+    expect(start({ ...choice, loadout }, 7, START, config).loadout).toEqual(loadout);
+  });
+
+  it.each([
+    ['none', undefined],
+    ['one that is not a list', { 'member-a': [] }],
+    ['a member over the limit', [{ memberId: 'member-a', skillIds: ['a', 'b', 'c'], equipmentIds: [] }]],
+    ['a member with an extra field', [{ memberId: 'member-a', skillIds: [], equipmentIds: [], name: 'someone' }]],
+  ])('rejects a loadout that is %s', (_name, loadout) => {
+    expect(() => start({ ...choice, loadout: loadout as [] }, 7, START, config)).toThrow('Invalid loadout');
+  });
+
   it('keeps the choice of leaving unprepared', () => {
-    expect(start({ routeId: 'route-a', preparationId: null }, 7, START, config).preparationId).toBeNull();
+    expect(start({ ...choice, preparationId: null }, 7, START, config).preparationId).toBeNull();
   });
 
   it('takes the duration from the default configuration', () => {
@@ -251,6 +267,8 @@ describe('canStart', () => {
 describe('a malformed record', () => {
   const { claimedAt: _claimedAt, ...withoutClaim } = journey();
   const { seed: _seed, ...withoutSeed } = journey();
+  const { loadout: _loadout, ...withoutLoadout } = journey();
+  const taken = { memberId: 'member-a', skillIds: ['a'], equipmentIds: [] };
 
   const malformed: readonly (readonly [string, unknown, string])[] = [
     ['null', null, 'Invalid journey'],
@@ -259,6 +277,10 @@ describe('a malformed record', () => {
     ['an empty route', journey({ routeId: '' }), 'Invalid route'],
     ['a numeric preparation', { ...journey(), preparationId: 7 }, 'Invalid preparation'],
     ['an empty preparation', journey({ preparationId: '' }), 'Invalid preparation'],
+    ['no loadout', withoutLoadout, 'Invalid loadout'],
+    ['a text loadout', { ...journey(), loadout: '[]' }, 'Invalid loadout'],
+    ['a loadout that lists a member twice', journey({ loadout: [taken, taken] }), 'Invalid loadout'],
+    ['a loadout with a repeated skill', journey({ loadout: [{ ...taken, skillIds: ['a', 'a'] }] }), 'Invalid loadout'],
     ['a fractional seed', journey({ seed: 1.5 }), 'Invalid seed'],
     ['a negative seed', journey({ seed: -1 }), 'Invalid seed'],
     ['a seed over 32 bits', journey({ seed: 0x1_00_00_00_00 }), 'Invalid seed'],
@@ -302,6 +324,20 @@ describe('resolving a stored journey', () => {
 
     expect(resolved).toBe(true);
     expect(simulateExpedition({ chapter, party, routeId, preparationId, seed: claimed.seed })).toEqual(immediate);
+  });
+
+  it('gives the result of the party as it set out, with what it took', () => {
+    const equipment = [{ id: 'item-a', bonus: { attack: 50 } }];
+    const loadout = [{ memberId: 'member-a', skillIds: [], equipmentIds: ['item-a'] }];
+    const reopened = JSON.parse(JSON.stringify(start({ ...choice, loadout }, 7, START, config))) as Journey;
+    const { journey: claimed } = claim(reopened, START + 86_400_000);
+    const input = { chapter, equipment, routeId: claimed.routeId, preparationId: claimed.preparationId, seed: 7 };
+    const equipped = simulateExpedition({ ...input, party: equip(party, claimed.loadout) });
+
+    expect(claimed.loadout).toEqual(loadout);
+    expect(equipped).toEqual(simulateExpedition({ ...input, party: equip(party, loadout) }));
+    // With nothing taken the same seed tells another fight.
+    expect(equipped.events).not.toEqual(simulateExpedition({ ...input, party }).events);
   });
 
   it('survives storage unchanged, claimed or not', () => {
