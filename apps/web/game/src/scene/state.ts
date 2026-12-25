@@ -147,7 +147,7 @@ export function combatSnapshot(cast: Cast, state: SceneState): CombatSnapshot {
   let party = cast.party.map((member) => standing(member, 'party', bonus));
   let enemies: Standing[] = [];
   let snapshot: Omit<CombatSnapshot, 'standings'> = { encounterId: null, ambush: false, ended: null, lastAttack: null };
-  const wound = (event: AttackEvent) => (target: Standing) =>
+  const setHealth = (event: { readonly targetId: string; readonly targetHealth: number }) => (target: Standing) =>
     target.id === event.targetId ? { ...target, health: event.targetHealth } : target;
 
   for (const event of state.result?.events.slice(0, state.played) ?? []) {
@@ -157,9 +157,12 @@ export function combatSnapshot(cast: Cast, state: SceneState): CombatSnapshot {
       enemies = (encounter?.enemies ?? []).map((enemy) => standing(enemy, 'enemy'));
       snapshot = { encounterId: event.encounterId, ambush: event.ambush, ended: null, lastAttack: null };
     } else if (event.type === 'attack') {
-      party = party.map(wound(event));
-      enemies = enemies.map(wound(event));
+      party = party.map(setHealth(event));
+      enemies = enemies.map(setHealth(event));
       snapshot = { ...snapshot, lastAttack: event };
+    } else if (event.type === 'healed') {
+      party = party.map(setHealth(event));
+      enemies = enemies.map(setHealth(event));
     } else if (event.type === 'encounter-ended') {
       snapshot = { ...snapshot, ended: event.outcome };
     }

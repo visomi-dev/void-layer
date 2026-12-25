@@ -10,10 +10,51 @@ export type CombatStats = {
   readonly speed: number;
 };
 
+export type Equipment = {
+  readonly id: string;
+  /** Added to the stats of whoever carries it. */
+  readonly bonus: Partial<CombatStats>;
+};
+
+/** How a strike picks its target. Ties on health fall back to the id. */
+export type SkillTarget = 'random' | 'lowest-health';
+
+/**
+ * A closed set of skill kinds. A passive always applies; the others replace the basic
+ * attack of a turn and then rest for `cooldown` ticks.
+ */
+export type Skill =
+  | { readonly id: string; readonly kind: 'passive'; readonly bonus: Partial<CombatStats> }
+  | {
+      readonly id: string;
+      readonly kind: 'strike';
+      readonly cooldown: number;
+      /** Multiplies the attack of the actor for this hit. */
+      readonly multiplier: number;
+      readonly target: SkillTarget;
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'guard';
+      readonly cooldown: number;
+      /** Share from 0 to 1 taken off the next hit on the unguarded ally with the lowest health. */
+      readonly reduction: number;
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'heal';
+      readonly cooldown: number;
+      /** Health restored to the wounded ally with the lowest health, up to its maximum. */
+      readonly amount: number;
+    };
+
 export type Combatant = {
   readonly id: string;
   /** Key of the figure in the character layer, e.g. `traveller` or `bell-ringer`. */
   readonly figureId: string;
+  /** Tried in this order on each turn; the first one that is ready and useful is used. */
+  readonly skillIds?: readonly string[];
+  readonly equipmentIds?: readonly string[];
 } & CombatStats;
 
 export type Preparation = {
@@ -55,6 +96,9 @@ export type ExpeditionInput = {
   readonly routeId: string;
   readonly preparationId: string | null;
   readonly party: readonly Combatant[];
+  /** Every skill and item that the party or an enemy on the route refers to. */
+  readonly skills?: readonly Skill[];
+  readonly equipment?: readonly Equipment[];
   /** Unsigned 32-bit integer. The same input and seed always give the same result. */
   readonly seed: number;
 };
@@ -76,6 +120,21 @@ export type CombatEvent =
       readonly targetHealth: number;
     }
   | { readonly type: 'defeated'; readonly tick: number; readonly combatantId: string }
+  /** Precedes, on the same tick, the `attack` or `healed` it causes; a guard causes neither. */
+  | {
+      readonly type: 'skill-used';
+      readonly tick: number;
+      readonly actorId: string;
+      readonly skillId: string;
+      readonly targetId: string;
+    }
+  | {
+      readonly type: 'healed';
+      readonly tick: number;
+      readonly targetId: string;
+      readonly amount: number;
+      readonly targetHealth: number;
+    }
   | {
       readonly type: 'encounter-ended';
       readonly tick: number;

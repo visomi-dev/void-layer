@@ -111,6 +111,25 @@ describe('first scene content', () => {
     }
   });
 
+  // Pinned before skills and equipment existed: the shipped scene must keep playing out the same.
+  it.each([
+    { routeId: 'ash-stair', preparationId: null, seed: 1, summary: ['victory', 13, 15, 59, 'traveller,elf'] },
+    { routeId: 'ash-stair', preparationId: null, seed: 7, summary: ['victory', 11, 13, 49, 'traveller,elf'] },
+    { routeId: 'ash-stair', preparationId: 'wax-ears', seed: 1, summary: ['victory', 13, 15, 45, 'traveller,elf'] },
+    { routeId: 'ash-stair', preparationId: 'wax-ears', seed: 7, summary: ['victory', 11, 13, 42, 'traveller,elf'] },
+    { routeId: 'bell-gallery', preparationId: null, seed: 1, summary: ['defeat', 22, 25, 124, ''] },
+    { routeId: 'bell-gallery', preparationId: null, seed: 7, summary: ['defeat', 19, 22, 120, ''] },
+    { routeId: 'bell-gallery', preparationId: 'wax-ears', seed: 1, summary: ['victory', 24, 27, 120, 'traveller'] },
+    { routeId: 'bell-gallery', preparationId: 'wax-ears', seed: 7, summary: ['defeat', 21, 24, 116, ''] },
+  ])('plays $routeId with $preparationId and seed $seed as it always did', ({ summary, ...choice }) => {
+    const result = simulateExpedition({ chapter: firstScene, party: startingParty, ...choice });
+    const damage = result.events.reduce((total, event) => total + (event.type === 'attack' ? event.damage : 0), 0);
+
+    // Outcome, ticks, number of events, total damage dealt and survivors.
+    expect([result.outcome, result.ticks, result.events.length, damage, result.survivorIds.join(',')]).toEqual(summary);
+    expect(result.events.every(({ type }) => !(type === 'skill-used' || type === 'healed'))).toBe(true);
+  });
+
   it('makes one route safer, the other one riskier, and preparation matter', () => {
     const [safe, risky] = firstScene.routes;
 
