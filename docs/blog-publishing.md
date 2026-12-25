@@ -1,5 +1,7 @@
 # Publish a blog post
 
+> The blog routes are currently not served: `/en/blog/`, `/es/blog/` and their feeds return 404 while the pages live under `src/pages/[locale]/_blog/` (see the [website guide](website.md)). This guide applies once those routes are restored.
+
 The public blog reads from PostgreSQL through the compiled Astro site and gateway. The source of the example introduction is in `content/blog/introducing-visomi-stack/`.
 
 ## Prepare the translations

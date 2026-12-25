@@ -236,9 +236,18 @@ test('the game link and locale changes work without JavaScript', area, async ({ 
 
     await play.focus();
 
+    const game = page.waitForResponse((response) => new URL(response.url()).pathname === '/play/');
+
     await page.keyboard.press('Enter');
 
+    const opened = await game;
+
+    expect(opened.status()).toBe(200);
+
     await expect(page).toHaveURL(/\/play\/$/);
+
+    // Scripts are off in this context, so only the game's static mount is present; web-game-e2e covers the canvas.
+    await expect(page.locator('main #game')).toBeAttached();
   } finally {
     await context.close();
   }
@@ -276,7 +285,7 @@ test('public navigation points to real routes and leaves the template pages out'
   expect([...offered]).toContain('https://github.com/visomi-dev/void-layer');
   expect([...paths].sort()).toEqual(['/en/', '/en/privacy/', '/es/', '/es/privacy/']);
 
-  for (const path of paths) {
+  for (const path of [...paths, '/play/']) {
     const response = await request.get(path);
 
     expect(response.status(), path).toBe(200);

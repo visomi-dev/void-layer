@@ -194,6 +194,7 @@ export const sourceTags = {
   'apps/web/site/src/browser-privacy.ts': ['@site', '@consent', '@telemetry'],
   'apps/web/site/src/{observability.ts,logger.js}': ['@telemetry'],
   'apps/web/site/src/{blog/**,env.d.ts,pages/**/_blog/**,pages/{sitemap.xml,robots.txt}.ts}': ['@blog'],
+  'apps/web/site/src/pages/{sitemap.xml,robots.txt}.ts': ['@site-pages'],
   'apps/web/site/tools/blog-*': ['@blog'],
   'content/blog/**': ['@blog'],
   'apps/web/site/src/ui-docs.ts': ['@site'],

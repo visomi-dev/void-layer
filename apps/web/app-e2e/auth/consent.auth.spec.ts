@@ -229,13 +229,13 @@ test(
     const automaticResponse = await automatic;
 
     expect(automaticResponse.status()).toBe(202);
-    const docs = endpoint(page, '/telemetry/visits');
+    const home = endpoint(page, '/telemetry/visits');
 
-    await page.goto(sitePage(`/en/docs/?private=${marker}#${marker}`));
+    await page.goto(sitePage(`/en/?private=${marker}#${marker}`));
 
-    const docsResponse = await docs;
+    const homeResponse = await home;
 
-    expect(docsResponse.status()).toBe(204);
+    expect(homeResponse.status()).toBe(204);
 
     await page.goto(appPage('/en/privacy/settings'));
 
@@ -309,13 +309,13 @@ test(
       screen: 'dashboard',
     });
     expect(observed.filter(({ path }) => path === '/telemetry/visits').map(({ payload }) => payload)).toEqual([
-      { page: 'docs', locale: 'en' },
+      { page: 'home', locale: 'en' },
       { page: 'app-dashboard', locale: 'en' },
       { page: 'app-dashboard', locale: 'en' },
     ]);
     expect(JSON.stringify(observed)).not.toContain(marker);
     const wrongOrigin = await request.post('/telemetry/visits', {
-      data: { page: 'docs', locale: 'en' },
+      data: { page: 'home', locale: 'en' },
       headers: { origin: 'https://denied.example.test' },
     });
 
