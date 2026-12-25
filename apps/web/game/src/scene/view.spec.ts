@@ -1,82 +1,14 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import { equipment, firstScene, skills, startingParty } from '../content/first-scene';
+import { equipment, firstScene, skills } from '../content/first-scene';
 import { fill, texts } from '../content/texts';
-import { simulateExpedition } from '../expedition';
 import type { PartyLoadout } from '../expedition';
 import type { Locale } from '../messages';
 
-import { combatSnapshot, expeditionOf, initialState, reduce } from './state';
-import type { SceneAction } from './state';
+import { combatSnapshot, initialState } from './state';
 import { createView } from './view';
-import type { Intent } from './view';
-
-const cast = { chapter: firstScene, party: startingParty, skills, equipment };
-const loadout: PartyLoadout = [
-  { memberId: 'traveller', skillIds: ['steady-guard'], equipmentIds: [] },
-  { memberId: 'elf', skillIds: [], equipmentIds: ['charm'] },
-];
-const toPreparation: readonly SceneAction[] = [{ type: 'begin' }, { type: 'choose-route', routeId: 'bell-gallery' }];
-
-/** The scene view on the page of index.html, showing the state these actions lead to. */
-function mount(actions: readonly SceneAction[], locale: Locale = 'en') {
-  document.body.innerHTML = '<p id="status"></p><section id="step"></section><footer id="controls" hidden></footer>';
-
-  const [status, step, controls] = ['status', 'step', 'controls'].map((id) =>
-    document.querySelector<HTMLElement>(`#${id}`)!,
-  );
-  const intents: Intent[] = [];
-  const view = createView({
-    step,
-    status,
-    controls,
-    texts: texts[locale],
-    chapter: firstScene,
-    cast,
-    onIntent: (intent) => intents.push(intent),
-  });
-  const state = actions.reduce(reduce, initialState);
-
-  view.render(state, combatSnapshot(cast, state), null);
-
-  return { step, intents, form: step.querySelector('form') };
-}
-
-function give(form: HTMLFormElement, id: string, memberId: string) {
-  const select = form.querySelector<HTMLSelectElement>(`#${id}`)!;
-
-  select.value = memberId;
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-
-  return select;
-}
-
-/** The result step of the risky route with seed 2 and the loadout, as it is after the combat. */
-function resultStep(preparationId: string | null, taken: PartyLoadout, locale: Locale) {
-  const away = [
-    ...toPreparation,
-    { type: 'depart', preparationId, loadout: taken, seed: 2, now: 1000 } as const,
-  ].reduce(reduce, initialState);
-  const journey = away.journey!;
-  const result = simulateExpedition(expeditionOf(cast, journey));
-  const { step } = mount(
-    [
-      ...toPreparation,
-      { type: 'depart', preparationId, loadout: taken, seed: 2, now: 1000 },
-      { type: 'receive', now: 1000 + journey.durationMs, result },
-      { type: 'skip' },
-    ],
-    locale,
-  );
-
-  return {
-    // The paragraphs of the step, apart from the story fragment of the reward.
-    paragraphs: [...step.querySelectorAll(':scope > p:not(.fragment)')].map((node) => node.textContent),
-    effects: [...step.querySelectorAll('.effects li')].map((node) => node.textContent),
-    list: step.querySelector('.effects'),
-  };
-}
+import { cast, loadout, toPreparation, advance, reduce, mount, give, resultStep } from './view.fixture';
 
 describe('loadout on the preparation step', () => {
   it('offers each item and skill in a native select, labelled, described and given to nobody', () => {
@@ -234,24 +166,22 @@ describe('combat step', () => {
       cast,
       onIntent: () => undefined,
     });
-    const away = [
+    let state = [
       ...toPreparation,
       { type: 'depart', preparationId: null, loadout: carried, seed: 2, now: 1000 } as const,
     ].reduce(reduce, initialState);
-    const result = simulateExpedition(expeditionOf(cast, away.journey!));
-    let state = reduce(away, { type: 'receive', now: 1000 + away.journey!.durationMs, result });
     const lines: { readonly types: string; readonly text: string; readonly health: string }[] = [];
 
     while (state.step === 'combat') {
       const snapshot = combatSnapshot(cast, state);
 
-      view.render(state, snapshot, null);
+      view.render(state, snapshot);
       lines.push({
         types: snapshot.lastAction.map(({ type }) => type).join('+'),
         text: step.querySelector('.action')!.textContent,
         health: [...step.querySelectorAll('.standings li')].map((item) => item.textContent).join('; '),
       });
-      state = reduce(state, { type: 'advance' });
+      state = reduce(state, advance);
     }
 
     return lines;

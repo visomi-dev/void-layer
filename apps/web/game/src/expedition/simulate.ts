@@ -1,10 +1,12 @@
 import { createRandom } from './random';
 import type { Random } from './random';
 import type {
+  Battle,
   Chapter,
   Combatant,
   CombatEvent,
   CombatStats,
+  Decision,
   Encounter,
   Equipment,
   ExpeditionInput,
@@ -13,6 +15,7 @@ import type {
   Route,
   SimulateExpedition,
   Skill,
+  Turn,
 } from './model';
 
 /** A fight that reaches this many rounds is called off and counts as lost. */
@@ -50,12 +53,21 @@ type Fighter = {
   readonly wards: string[];
 };
 
-/** Mutable state of one run: the random stream and the event log with its clock. */
+/** Mutable state of one run: the random stream, the event log with its clock, and the decisions. */
 type Run = {
   readonly random: Random;
   readonly events: CombatEvent[];
   tick: number;
+  /** One for each turn of a party member, in order. `decided` counts those already followed. */
+  readonly decisions: readonly Decision[];
+  decided: number;
+  /** Past the last decision the party acts by itself; otherwise the run stops and waits there. */
+  readonly finish: boolean;
+  /** The turn the run stopped at for want of a decision. */
+  waiting: Turn | null;
 };
+
+type Chosen = Exclude<Decision, 'auto'>;
 
 function findRoute(chapter: Chapter, routeId: string): Route {
   const route = chapter.routes.find((candidate) => candidate.id === routeId);
@@ -275,6 +287,15 @@ function hit(run: Run, actor: Fighter, target: Fighter, multiplier: number): voi
   }
 }
 
+/** Whether the skill has someone to act on. A strike always has: it is used only with an enemy standing. */
+function hasTarget(skill: ActiveSkill, allies: readonly Fighter[]): boolean {
+  if (skill.kind === 'guard') {
+    return allies.some((ally) => ally.guard === 0);
+  }
+
+  return skill.kind === 'strike' || allies.some((ally) => ally.health < ally.maxHealth);
+}
+
 /** Applies the skill and returns true, or returns false when it has nobody to act on. */
 function useSkill(
   run: Run,
@@ -325,20 +346,14 @@ function useSkill(
   return true;
 }
 
-/** One action, one tick: the first skill that is ready and useful, or else a basic attack. */
-function act(run: Run, actor: Fighter, allies: readonly Fighter[], opponents: readonly Fighter[]): void {
-  const targets = opponents.filter(isAlive);
-
-  if (targets.length === 0) {
-    return;
-  }
-
+/** The first skill that is ready and useful, or else a basic attack on a random enemy. */
+function actAlone(run: Run, actor: Fighter, allies: readonly Fighter[], targets: readonly Fighter[]): void {
   const tick = run.tick;
   const ready = actor.skills.filter((slot) => tick >= slot.readyAt);
   let used = false;
 
   for (const slot of ready) {
-    if (!used && useSkill(run, actor, slot.skill, allies.filter(isAlive), targets)) {
+    if (!used && useSkill(run, actor, slot.skill, allies, targets)) {
       slot.readyAt = tick + slot.skill.cooldown;
       used = true;
     }
@@ -347,24 +362,118 @@ function act(run: Run, actor: Fighter, allies: readonly Fighter[], opponents: re
   if (!used) {
     hit(run, actor, randomTarget(run, targets), 1);
   }
-
-  run.tick += 1;
 }
 
-/** Lets each actor that is still standing act once, fastest first. */
-function playRound(run: Run, actors: readonly Fighter[], party: readonly Fighter[], enemies: readonly Fighter[]): void {
+/**
+ * What the player chose for this turn. A choice that the turn does not offer is refused, so a
+ * record can only tell a battle that could have been played.
+ */
+function actAsChosen(
+  run: Run,
+  actor: Fighter,
+  chosen: Chosen,
+  allies: readonly Fighter[],
+  targets: readonly Fighter[],
+): void {
+  if (chosen.actorId !== actor.id) {
+    throw new Error('Illegal decision: not the turn of this actor');
+  }
+
+  if (chosen.action === 'attack') {
+    const target = targets.find(({ id }) => id === chosen.targetId);
+
+    if (!target) {
+      throw new Error('Illegal decision: no such enemy standing');
+    }
+
+    // The draw that would have picked the target is still taken, so that choosing what the
+    // party would have chosen by itself tells exactly the same battle.
+    run.random();
+    hit(run, actor, target, 1);
+
+    return;
+  }
+
+  const slot = actor.skills.find(({ skill }) => skill.id === chosen.skillId);
+
+  if (!slot || run.tick < slot.readyAt || !hasTarget(slot.skill, allies)) {
+    throw new Error('Illegal decision: the skill cannot be used now');
+  }
+
+  slot.readyAt = run.tick + slot.skill.cooldown;
+  useSkill(run, actor, slot.skill, allies, targets);
+}
+
+/**
+ * One action, one tick. An enemy always acts by itself; a party member follows the next
+ * decision. Returns false when there is none left and the run is to wait for it.
+ */
+function act(run: Run, actor: Fighter, allies: readonly Fighter[], opponents: readonly Fighter[]): boolean {
+  const targets = opponents.filter(isAlive);
+
+  if (targets.length === 0) {
+    return true;
+  }
+
+  const standing = allies.filter(isAlive);
+  const decision = actor.side === 'party' ? run.decisions[run.decided] : 'auto';
+
+  if (decision === undefined && !run.finish) {
+    run.waiting = {
+      tick: run.tick,
+      actorId: actor.id,
+      targetIds: targets.map(({ id }) => id),
+      skillIds: actor.skills
+        .filter(({ skill, readyAt }) => run.tick >= readyAt && hasTarget(skill, standing))
+        .map(({ skill }) => skill.id),
+    };
+
+    return false;
+  }
+
+  if (actor.side === 'party' && decision !== undefined) {
+    run.decided += 1;
+  }
+
+  if (decision === undefined || decision === 'auto') {
+    actAlone(run, actor, standing, targets);
+  } else {
+    actAsChosen(run, actor, decision, standing, targets);
+  }
+
+  run.tick += 1;
+
+  return true;
+}
+
+/** Lets each actor that is still standing act once, fastest first. False when the run waits. */
+function playRound(
+  run: Run,
+  actors: readonly Fighter[],
+  party: readonly Fighter[],
+  enemies: readonly Fighter[],
+): boolean {
   for (const actor of actors.filter(isAlive).sort(byInitiative)) {
     if (isAlive(actor)) {
       const [allies, opponents] = actor.side === 'party' ? [party, enemies] : [enemies, party];
 
-      act(run, actor, allies, opponents);
+      if (!act(run, actor, allies, opponents)) {
+        return false;
+      }
     }
   }
+
+  return true;
 }
 
-function fight(run: Run, party: readonly Fighter[], enemies: readonly Fighter[], ambush: boolean): 'won' | 'lost' {
-  if (ambush) {
-    playRound(run, party, party, enemies);
+function fight(
+  run: Run,
+  party: readonly Fighter[],
+  enemies: readonly Fighter[],
+  ambush: boolean,
+): 'lost' | 'waiting' | 'won' {
+  if (ambush && !playRound(run, party, party, enemies)) {
+    return 'waiting';
   }
 
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
@@ -376,7 +485,9 @@ function fight(run: Run, party: readonly Fighter[], enemies: readonly Fighter[],
       return 'lost';
     }
 
-    playRound(run, [...party, ...enemies], party, enemies);
+    if (!playRound(run, [...party, ...enemies], party, enemies)) {
+      return 'waiting';
+    }
   }
 
   return enemies.some(isAlive) ? 'lost' : 'won';
@@ -398,8 +509,10 @@ function playEncounter(
 
   const outcome = fight(run, party, enemies, ambush);
 
-  run.events.push({ type: 'encounter-ended', tick: run.tick, encounterId: encounter.id, outcome });
-  run.tick += 1;
+  if (outcome !== 'waiting') {
+    run.events.push({ type: 'encounter-ended', tick: run.tick, encounterId: encounter.id, outcome });
+    run.tick += 1;
+  }
 
   return { ambush, outcome };
 }
@@ -432,7 +545,25 @@ function defeatReasons(route: Route, prepared: boolean): OutcomeReason[] {
   return reasons.length > 0 ? reasons : ['party-overwhelmed'];
 }
 
-export const simulateExpedition: SimulateExpedition = (input: ExpeditionInput) => {
+/**
+ * The most turns the party can take on a route: every member in every round of every encounter,
+ * and once more in each for an ambush. No record of decisions is ever longer.
+ */
+function mostPartyTurns(party: readonly Combatant[], encounters: readonly Encounter[]): number {
+  return party.length * encounters.length * (MAX_ROUNDS + 1);
+}
+
+/**
+ * Plays an expedition turn by turn. Enemies act by themselves; each turn of a party member
+ * follows the next entry of `decisions`. Where the decisions end, the expedition either stops
+ * and waits on that turn, or with `finish` goes on by itself to its end.
+ *
+ * Pure: the same input, decisions and `finish` always give the same battle, so the decisions
+ * are all that has to be recorded to compute it again, on this device or on a server. It throws
+ * on a decision that its turn does not offer and on decisions left over once the expedition is
+ * over, so no record passes for a battle that it does not tell.
+ */
+export function playExpedition(input: ExpeditionInput, decisions: readonly Decision[], finish: boolean): Battle {
   const route = findRoute(input.chapter, input.routeId);
   const preparation = findPreparation(input.chapter, input.preparationId);
   const encounters = findEncounters(input.chapter, route);
@@ -449,7 +580,19 @@ export const simulateExpedition: SimulateExpedition = (input: ExpeditionInput) =
   assertCatalog(input.skills, isSkill, 'skill');
   assertCatalog(input.equipment, isEquipment, 'equipment');
 
-  const run: Run = { random: createRandom(input.seed), events: [], tick: 0 };
+  if (decisions.length > mostPartyTurns(input.party, encounters)) {
+    throw new Error('Illegal decision: more than the expedition has turns');
+  }
+
+  const run: Run = {
+    random: createRandom(input.seed),
+    events: [],
+    tick: 0,
+    decisions,
+    decided: 0,
+    finish,
+    waiting: null,
+  };
   const party = input.party.map((member) => toFighter(member, 'party', input, preparation?.bonus ?? {}, 1));
   // Every enemy of the route is built up front so that a bad loadout is rejected before the first tick.
   const enemies = encounters.map((encounter) =>
@@ -462,6 +605,10 @@ export const simulateExpedition: SimulateExpedition = (input: ExpeditionInput) =
   for (const [index, encounter] of encounters.entries()) {
     const { ambush, outcome } = playEncounter(run, route, encounter, party, enemies[index]);
 
+    if (run.waiting) {
+      return { events: run.events, turn: run.waiting, result: null };
+    }
+
     if (outcome === 'lost') {
       victory = false;
 
@@ -471,12 +618,31 @@ export const simulateExpedition: SimulateExpedition = (input: ExpeditionInput) =
     ambushed ||= ambush;
   }
 
+  if (run.decided < decisions.length) {
+    throw new Error('Illegal decision: the expedition was over');
+  }
+
   return {
-    outcome: victory ? 'victory' : 'defeat',
-    reasons: victory ? victoryReasons(ambushed, prepared) : defeatReasons(route, prepared),
     events: run.events,
-    reward: victory ? route.reward : null,
-    survivorIds: party.filter(isAlive).map((member) => member.id),
-    ticks: run.tick,
+    turn: null,
+    result: {
+      outcome: victory ? 'victory' : 'defeat',
+      reasons: victory ? victoryReasons(ambushed, prepared) : defeatReasons(route, prepared),
+      events: run.events,
+      reward: victory ? route.reward : null,
+      survivorIds: party.filter(isAlive).map((member) => member.id),
+      ticks: run.tick,
+    },
   };
+}
+
+/** The expedition that nobody steers: the party acts by itself from the first turn to the last. */
+export const simulateExpedition: SimulateExpedition = (input: ExpeditionInput) => {
+  const { result } = playExpedition(input, [], true);
+
+  if (!result) {
+    throw new Error('Unfinished expedition');
+  }
+
+  return result;
 };

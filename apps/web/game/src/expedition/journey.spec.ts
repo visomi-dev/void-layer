@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { canStart, claim, isJourney, journeyConfig, progress, start } from './journey';
+import { canStart, claim, decide, isJourney, journeyConfig, start } from './journey';
 import type { Journey, JourneyConfig } from './journey';
 
-import { equip, simulateExpedition } from './index';
-import type { Chapter, Combatant } from './index';
+import { equip, playExpedition, simulateExpedition } from './index';
+import type { Chapter, Combatant, Decision } from './index';
 
 const START = 1_000_000;
 const MAX = Number.MAX_SAFE_INTEGER;
-const config: JourneyConfig = { durationMs: 1000, maxConcurrent: 1 };
+const config: JourneyConfig = { maxConcurrent: 1 };
+const attack: Decision = { actorId: 'member-a', action: 'attack', targetId: 'enemy-a' };
+const skill: Decision = { actorId: 'member-a', action: 'skill', skillId: 'skill-a' };
 const choice = { routeId: 'route-a', preparationId: 'preparation-a', loadout: [] };
 
 const party: readonly Combatant[] = [
@@ -36,26 +38,24 @@ const chapter: Chapter = {
 };
 
 function journey(overrides: Partial<Journey> = {}): Journey {
-  return { ...start(choice, 7, START, config), ...overrides };
+  return { ...start(choice, 7, START), ...overrides };
 }
 
 describe('journeyConfig', () => {
-  it('holds a usable duration and a limit of one journey', () => {
-    expect(journeyConfig.durationMs).toBeGreaterThan(0);
-    expect(Number.isFinite(journeyConfig.durationMs)).toBe(true);
-    expect(journeyConfig.maxConcurrent).toBe(1);
+  it('holds a limit of one journey and no duration', () => {
+    expect(journeyConfig).toEqual({ maxConcurrent: 1 });
   });
 });
 
 describe('start', () => {
-  it('records the choice, the seed, the time and the configured duration, unclaimed', () => {
-    expect(start(choice, 7, START, config)).toEqual({
+  it('records the choice, the seed and the time, with nothing decided and unclaimed', () => {
+    expect(start(choice, 7, START)).toEqual({
       routeId: 'route-a',
       preparationId: 'preparation-a',
       loadout: [],
       seed: 7,
       startedAt: START,
-      durationMs: 1000,
+      decisions: [],
       claimedAt: null,
     });
   });
@@ -63,7 +63,7 @@ describe('start', () => {
   it('records what each member took', () => {
     const loadout = [{ memberId: 'member-a', skillIds: ['skill-a'], equipmentIds: ['item-b'] }];
 
-    expect(start({ ...choice, loadout }, 7, START, config).loadout).toEqual(loadout);
+    expect(start({ ...choice, loadout }, 7, START).loadout).toEqual(loadout);
   });
 
   it.each([
@@ -79,132 +79,89 @@ describe('start', () => {
       ],
     ],
   ])('rejects a loadout that is %s', (_name, loadout) => {
-    expect(() => start({ ...choice, loadout: loadout as [] }, 7, START, config)).toThrow('Invalid loadout');
+    expect(() => start({ ...choice, loadout: loadout as [] }, 7, START)).toThrow('Invalid loadout');
   });
 
   it('keeps the choice of leaving unprepared', () => {
-    expect(start({ ...choice, preparationId: null }, 7, START, config).preparationId).toBeNull();
-  });
-
-  it('takes the duration from the default configuration', () => {
-    expect(start(choice, 7, START).durationMs).toBe(journeyConfig.durationMs);
+    expect(start({ ...choice, preparationId: null }, 7, START).preparationId).toBeNull();
   });
 
   it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0.5, MAX + 1])(
     'rejects the time %s',
     (now) => {
-      expect(() => start(choice, 7, now, config)).toThrow('Invalid time');
+      expect(() => start(choice, 7, now)).toThrow('Invalid time');
     },
   );
 
-  it.each([0, -1, 1.5, MAX + 1, Number.NaN, Number.POSITIVE_INFINITY])('rejects the duration %s', (durationMs) => {
-    expect(() => start(choice, 7, START, { ...config, durationMs })).toThrow('Invalid duration');
-  });
-
-  it('accepts a journey that ends on the last safe integer and rejects one that ends past it', () => {
-    expect(start(choice, 7, MAX - 1000, config).startedAt).toBe(MAX - 1000);
-    expect(start(choice, 7, 0, { ...config, durationMs: MAX }).durationMs).toBe(MAX);
-    expect(() => start(choice, 7, MAX - 999, config)).toThrow('Invalid duration');
-    expect(() => start(choice, 7, 1, { ...config, durationMs: MAX })).toThrow('Invalid duration');
+  it('accepts any time up to the last safe integer', () => {
+    expect(start(choice, 7, 0).startedAt).toBe(0);
+    expect(start(choice, 7, MAX).startedAt).toBe(MAX);
   });
 
   it.each(['', 7])('rejects the route %j', (routeId) => {
-    expect(() => start({ ...choice, routeId: routeId as string }, 7, START, config)).toThrow('Invalid route');
+    expect(() => start({ ...choice, routeId: routeId as string }, 7, START)).toThrow('Invalid route');
   });
 
   it('rejects an empty preparation', () => {
-    expect(() => start({ ...choice, preparationId: '' }, 7, START, config)).toThrow('Invalid preparation');
+    expect(() => start({ ...choice, preparationId: '' }, 7, START)).toThrow('Invalid preparation');
   });
 
   it.each([-1, 1.5, 0x1_00_00_00_00, Number.NaN])('rejects the seed %s', (seed) => {
-    expect(() => start(choice, seed, START, config)).toThrow('Invalid seed');
+    expect(() => start(choice, seed, START)).toThrow('Invalid seed');
   });
 });
 
-describe('progress', () => {
-  it.each([
-    { elapsed: 0, remainingMs: 1000, fraction: 0, done: false },
-    { elapsed: 250, remainingMs: 750, fraction: 0.25, done: false },
-    { elapsed: 999, remainingMs: 1, fraction: 0.999, done: false },
-    { elapsed: 1000, remainingMs: 0, fraction: 1, done: true },
-    { elapsed: 5000, remainingMs: 0, fraction: 1, done: true },
-  ])('after $elapsed ms', ({ elapsed, ...expected }) => {
-    expect(progress(journey(), START + elapsed)).toEqual(expected);
+describe('decide', () => {
+  it('adds each decision after the ones before it and leaves the journey it was given', () => {
+    const waiting = Object.freeze(journey());
+    const decided = decide(decide(decide(waiting, 'auto'), attack), skill);
+
+    expect(decided).toEqual({ ...waiting, decisions: ['auto', attack, skill] });
+    expect(waiting.decisions).toEqual([]);
   });
 
-  it('clamps to zero when the clock moved back before the start', () => {
-    expect(progress(journey(), START - 5000)).toEqual({ remainingMs: 1000, fraction: 0, done: false });
+  it('refuses a decision once the journey is claimed', () => {
+    expect(() => decide(claim(journey(), START).journey, attack)).toThrow('Decided after the claim');
   });
-
-  it('completes when the clock moved forward', () => {
-    expect(progress(journey(), START + 365 * 24 * 60 * 60 * 1000).done).toBe(true);
-  });
-
-  it('stays finite at the extremes of the clock', () => {
-    const early = progress(journey({ startedAt: MAX - 1000 }), 0);
-    const late = progress(journey({ startedAt: 0 }), MAX);
-
-    expect(early).toEqual({ remainingMs: 1000, fraction: 0, done: false });
-    expect(late).toEqual({ remainingMs: 0, fraction: 1, done: true });
-  });
-
-  it('does not round a huge journey into an early return', () => {
-    const huge = { ...journey(), startedAt: 1, durationMs: 2 ** 53 + 4 };
-
-    expect(() => progress(huge, 2 ** 53 + 4)).toThrow('Invalid duration');
-    expect(() => claim(huge, 2 ** 53 + 4)).toThrow('Invalid duration');
-    expect(() => progress(journey({ startedAt: 1, durationMs: MAX }), MAX)).toThrow('Invalid duration');
-    expect(progress(journey({ startedAt: 1, durationMs: MAX - 1 }), MAX - 1)).toEqual({
-      remainingMs: 1,
-      fraction: (MAX - 2) / (MAX - 1),
-      done: false,
-    });
-    expect(progress(journey({ startedAt: 1, durationMs: MAX - 1 }), MAX).done).toBe(true);
-  });
-
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0.5, MAX + 1])(
-    'rejects the time %s',
-    (now) => {
-      expect(() => progress(journey(), now)).toThrow('Invalid time');
-    },
-  );
 
   it.each([
-    { field: 'startedAt', value: -1, message: 'Invalid time' },
-    { field: 'startedAt', value: START + 0.5, message: 'Invalid time' },
-    { field: 'durationMs', value: 1.5, message: 'Invalid duration' },
-    { field: 'durationMs', value: MAX, message: 'Invalid duration' },
-    { field: 'claimedAt', value: START + 999, message: 'Claimed before the return' },
-    { field: 'startedAt', value: Number.NaN, message: 'Invalid time' },
-    { field: 'claimedAt', value: Number.POSITIVE_INFINITY, message: 'Invalid time' },
-    { field: 'durationMs', value: 0, message: 'Invalid duration' },
-    { field: 'durationMs', value: -1000, message: 'Invalid duration' },
-    { field: 'durationMs', value: Number.NaN, message: 'Invalid duration' },
-  ])('rejects a journey whose $field is $value', ({ field, value, message }) => {
-    expect(() => progress(journey({ [field]: value }), START)).toThrow(message);
+    ['another word', 'defend'],
+    ['null', null],
+    ['an unknown action', { actorId: 'member-a', action: 'flee', targetId: 'enemy-a' }],
+    ['an attack with no target', { actorId: 'member-a', action: 'attack' }],
+    ['an attack with a skill', { actorId: 'member-a', action: 'attack', skillId: 'skill-a' }],
+    ['a skill with no actor', { action: 'skill', skillId: 'skill-a' }],
+    ['an empty target', { actorId: 'member-a', action: 'attack', targetId: '' }],
+    ['a field added', { actorId: 'member-a', action: 'attack', targetId: 'enemy-a', damage: 99 }],
+  ])('rejects a decision that is %s', (_label, decision) => {
+    expect(() => decide(journey(), decision as Decision)).toThrow('Invalid decisions');
   });
 });
 
 describe('claim', () => {
-  it('refuses before the duration has elapsed and leaves the journey as it was', () => {
-    const waiting = Object.freeze(journey());
-    const before = { ...waiting };
-    const refused = claim(waiting, START + 999);
-
-    expect(refused).toEqual({ journey: before, resolved: false });
-    expect(refused.journey).toBe(waiting);
+  it('resolves at any time after setting out and records when', () => {
+    expect(claim(journey(), START)).toEqual({ journey: journey({ claimedAt: START }), resolved: true });
+    expect(claim(journey(), START + 1000)).toEqual({ journey: journey({ claimedAt: START + 1000 }), resolved: true });
   });
 
-  it('refuses while the clock is behind the start', () => {
-    const waiting = journey();
+  it('never expires: a journey left for years resolves the same', () => {
+    const years = START + 20 * 365 * 24 * 60 * 60 * 1000;
 
-    expect(claim(waiting, START - 1)).toEqual({ journey: waiting, resolved: false });
+    expect(claim(journey(), years)).toEqual({ journey: journey({ claimedAt: years }), resolved: true });
+    expect(claim(journey(), MAX).resolved).toBe(true);
   });
 
-  it('resolves once the duration has elapsed and records when', () => {
-    const claimed = claim(journey(), START + 1000);
+  it('records the departure as the time of a claim made on a clock that was set back', () => {
+    const claimed = claim(journey(), START - 5000);
 
-    expect(claimed).toEqual({ journey: journey({ claimedAt: START + 1000 }), resolved: true });
+    expect(claimed).toEqual({ journey: journey({ claimedAt: START }), resolved: true });
+    expect(isJourney(claimed.journey)).toBe(true);
+  });
+
+  it('keeps what was decided', () => {
+    const decided = decide(journey(), attack);
+
+    expect(claim(decided, START + 1000).journey.decisions).toEqual([attack]);
   });
 
   it('resolves only once, however often and whenever it is claimed again', () => {
@@ -213,6 +170,7 @@ describe('claim', () => {
 
     expect(first.resolved).toBe(true);
     expect(again).toEqual(again.map(() => ({ journey: first.journey, resolved: false })));
+    expect(again[0].journey).toBe(first.journey);
   });
 
   it('resolves a stale unclaimed snapshot again; only the returned record refuses', () => {
@@ -234,10 +192,13 @@ describe('claim', () => {
     expect(waiting.claimedAt).toBeNull();
   });
 
-  it('rejects a time that is not finite, claimed or not', () => {
-    expect(() => claim(journey(), Number.NaN)).toThrow('Invalid time');
-    expect(() => claim(journey({ claimedAt: START + 1000 }), Number.NaN)).toThrow('Invalid time');
-  });
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1, 0.5, MAX + 1])(
+    'rejects the time %s, claimed or not',
+    (now) => {
+      expect(() => claim(journey(), now)).toThrow('Invalid time');
+      expect(() => claim(journey({ claimedAt: START + 1000 }), now)).toThrow('Invalid time');
+    },
+  );
 });
 
 describe('canStart', () => {
@@ -247,7 +208,7 @@ describe('canStart', () => {
     expect(canStart([], config)).toBe(true);
   });
 
-  it('refuses another while one is under way, or back and not claimed', () => {
+  it('refuses another while one is under way and not claimed', () => {
     expect(canStart([journey()], config)).toBe(false);
   });
 
@@ -275,6 +236,7 @@ describe('a malformed record', () => {
   const { claimedAt: _claimedAt, ...withoutClaim } = journey();
   const { seed: _seed, ...withoutSeed } = journey();
   const { loadout: _loadout, ...withoutLoadout } = journey();
+  const { decisions: _decisions, ...withoutDecisions } = journey();
   const taken = { memberId: 'member-a', skillIds: ['a'], equipmentIds: [] };
 
   const malformed: readonly (readonly [string, unknown, string])[] = [
@@ -309,21 +271,31 @@ describe('a malformed record', () => {
     ['a text seed', { ...journey(), seed: '7' }, 'Invalid seed'],
     ['no seed', withoutSeed, 'Invalid seed'],
     ['a text start', { ...journey(), startedAt: String(START) }, 'Invalid time'],
-    ['a text duration', { ...journey(), durationMs: '1000' }, 'Invalid duration'],
+    ['a fractional start', journey({ startedAt: START + 0.5 }), 'Invalid time'],
+    ['a negative start', journey({ startedAt: -1 }), 'Invalid time'],
+    ['no decisions', withoutDecisions, 'Invalid decisions'],
+    ['text decisions', { ...journey(), decisions: 'auto' }, 'Invalid decisions'],
+    ['a decision that is not one', { ...journey(), decisions: ['auto', 'defend'] }, 'Invalid decisions'],
+    [
+      'a decision with a field added',
+      { ...journey(), decisions: [{ ...(attack as object), damage: 99 }] },
+      'Invalid decisions',
+    ],
     ['no claim field', withoutClaim, 'Invalid time'],
     ['a text claim', { ...journey(), claimedAt: String(START + 1000) }, 'Invalid time'],
-    ['a claim before the return', journey({ claimedAt: START + 999 }), 'Claimed before the return'],
+    ['an infinite claim', journey({ claimedAt: Number.POSITIVE_INFINITY }), 'Invalid time'],
+    ['a claim before setting out', journey({ claimedAt: START - 1 }), 'Claimed before setting out'],
   ];
 
   it.each(malformed)('with %s is not a journey', (_label, value) => {
     expect(isJourney(value)).toBe(false);
   });
 
-  it.each(malformed)('with %s is rejected by progress, claim and canStart', (_label, value, message) => {
+  it.each(malformed)('with %s is rejected by claim, decide and canStart', (_label, value, message) => {
     const record = value as Journey;
 
-    expect(() => progress(record, START + 5000)).toThrow(message);
     expect(() => claim(record, START + 5000)).toThrow(message);
+    expect(() => decide(record, 'auto')).toThrow(message);
     expect(() => canStart([record], config)).toThrow(message);
   });
 
@@ -331,6 +303,8 @@ describe('a malformed record', () => {
     expect(isJourney(journey())).toBe(true);
     expect(isJourney(journey({ preparationId: null }))).toBe(true);
     expect(isJourney(journey({ claimedAt: START + 1000 }))).toBe(true);
+    expect(isJourney(journey({ claimedAt: START }))).toBe(true);
+    expect(isJourney(journey({ decisions: ['auto', attack, skill] }))).toBe(true);
     expect(isJourney(JSON.parse(JSON.stringify(journey())))).toBe(true);
   });
 });
@@ -339,7 +313,7 @@ describe('resolving a stored journey', () => {
   it.each([1, 7, 42, 0xff_ff_ff_ff])('gives the result of an immediate expedition with seed %s', (seed) => {
     const immediate = simulateExpedition({ chapter, party, ...choice, seed });
     // Closing and reopening the game leaves nothing but the stored text.
-    const stored = JSON.stringify(start(choice, seed, START, config));
+    const stored = JSON.stringify(start(choice, seed, START));
     const reopened = JSON.parse(stored) as Journey;
     const { journey: claimed, resolved } = claim(reopened, START + 86_400_000);
     const { routeId, preparationId } = claimed;
@@ -351,7 +325,7 @@ describe('resolving a stored journey', () => {
   it('gives the result of the party as it set out, with what it took', () => {
     const equipment = [{ id: 'item-a', bonus: { attack: 50 } }];
     const loadout = [{ memberId: 'member-a', skillIds: [], equipmentIds: ['item-a'] }];
-    const reopened = JSON.parse(JSON.stringify(start({ ...choice, loadout }, 7, START, config))) as Journey;
+    const reopened = JSON.parse(JSON.stringify(start({ ...choice, loadout }, 7, START))) as Journey;
     const { journey: claimed } = claim(reopened, START + 86_400_000);
     const input = { chapter, equipment, routeId: claimed.routeId, preparationId: claimed.preparationId, seed: 7 };
     const equipped = simulateExpedition({ ...input, party: equip(party, claimed.loadout) });
@@ -362,8 +336,18 @@ describe('resolving a stored journey', () => {
     expect(equipped.events).not.toEqual(simulateExpedition({ ...input, party }).events);
   });
 
-  it('survives storage unchanged, claimed or not', () => {
-    const claimed = claim(journey(), START + 1000).journey;
+  it('gives the battle that the player steered, from the stored decisions alone', () => {
+    const input = { chapter, party, ...choice, seed: 7 };
+    const steered = decide(decide(start(choice, 7, START), attack), 'auto');
+    const reopened = JSON.parse(JSON.stringify(steered)) as Journey;
+    const { journey: claimed } = claim(reopened, START + 86_400_000);
+
+    expect(playExpedition(input, claimed.decisions, false)).toEqual(playExpedition(input, [attack, 'auto'], false));
+    expect(playExpedition(input, claimed.decisions, true).result).not.toBeNull();
+  });
+
+  it('survives storage unchanged, claimed or not, with what was decided', () => {
+    const claimed = claim(decide(journey(), attack), START + 1000).journey;
 
     expect(JSON.parse(JSON.stringify(journey()))).toEqual(journey());
     expect(JSON.parse(JSON.stringify(claimed))).toEqual(claimed);

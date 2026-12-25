@@ -5,7 +5,6 @@ import { extendedChapter, extendedContent } from '../content/extended.fixture';
 import { equipment, firstScene, skills, startingParty } from '../content/first-scene';
 import { texts } from '../content/texts';
 import { simulateExpedition } from '../expedition';
-import { journeyConfig } from '../expedition/journey';
 import type { Locale } from '../messages';
 
 import { createShell } from './shell';
@@ -17,14 +16,15 @@ const cast = { chapter: firstScene, party: startingParty, skills, equipment };
 // With this seed the party wins the safe route after the first preparation.
 const seed = 2;
 const SET_OUT = 1_000_000;
-const BACK = SET_OUT + journeyConfig.durationMs;
+const LATER = SET_OUT + 60_000;
 const result = simulateExpedition({ ...cast, routeId: 'ash-stair', preparationId: 'bind-wounds', seed });
 const toCombat: readonly SceneAction[] = [
   { type: 'begin' },
   { type: 'choose-route', routeId: 'ash-stair' },
   { type: 'depart', preparationId: 'bind-wounds', loadout: [], seed, now: SET_OUT },
-  { type: 'receive', now: BACK, result },
 ];
+const advance: SceneAction = { type: 'advance', now: LATER };
+const skip: SceneAction = { type: 'skip', now: LATER };
 
 function find(id: string) {
   return document.querySelector<HTMLElement>(`#${id}`)!;
@@ -51,7 +51,7 @@ function mount(locale: Locale = 'en', game: Cast = cast, text = texts[locale]) {
 
   function show(next: SceneState) {
     state = next;
-    view.render(state, combatSnapshot(game, state), null);
+    view.render(state, combatSnapshot(game, state));
     shell.render(state);
   }
 
@@ -63,7 +63,8 @@ function mount(locale: Locale = 'en', game: Cast = cast, text = texts[locale]) {
     panel,
     shell,
     show,
-    dispatch: (...actions: readonly SceneAction[]) => show(actions.reduce(reduce, state)),
+    dispatch: (...actions: readonly SceneAction[]) =>
+      show(actions.reduce((current, action) => reduce(current, action, game), state)),
     state: () => state,
     buttons: () => [...nav.querySelectorAll('button')],
     button: (name: string) => [...nav.querySelectorAll('button')].find((node) => node.textContent === name)!,
@@ -146,7 +147,7 @@ describe('shell', () => {
   it('lists what the gathered clues brought back', () => {
     const page = mount();
 
-    page.dispatch(...toCombat, { type: 'skip' });
+    page.dispatch(...toCombat, skip);
     page.button('Results').click();
 
     expect(page.panel.querySelector('li h3')!.textContent).toBe('Rope burns');
@@ -191,8 +192,8 @@ describe('shell', () => {
 
     const heading = page.focused();
 
-    // The playback goes on tick by tick, as the timer of the game drives it.
-    page.dispatch({ type: 'advance' }, { type: 'advance' });
+    // The battle goes on turn by turn, as the timer of the game drives it.
+    page.dispatch(advance, advance);
 
     expect(page.state().step).toBe('combat');
     expect(page.state().played).toBeGreaterThan(0);
@@ -208,7 +209,7 @@ describe('shell', () => {
     page.button('Party').click();
 
     while (page.state().step === 'combat') {
-      page.dispatch({ type: 'advance' });
+      page.dispatch(advance);
     }
 
     expect(page.state()).toMatchObject({ step: 'result', played: result.events.length, clueIds: ['rope-burns'] });
@@ -230,7 +231,7 @@ describe('shell', () => {
 
     expect(page.panel.textContent).toContain('Nothing earned yet.');
 
-    page.dispatch({ type: 'skip' });
+    page.dispatch(skip);
 
     expect(page.panel.textContent).not.toContain('Nothing earned yet.');
     expect(page.panel.querySelector('li h3')!.textContent).toBe('Rope burns');

@@ -10,17 +10,17 @@ const templatePosts = ['/en/blog/introducing-visomi-stack/', '/es/blog/presentac
 const catalogRoutes = ['ui/', 'ui/shell/', 'foundations/', 'button/'];
 const home = {
   en: {
-    title: 'Void Layer: a story-driven RPG with automatic combat',
+    title: 'Void Layer: a story-driven RPG with turn-based combat',
     description:
-      'A story-driven browser RPG. Choose the route, ready your party, and watch them fight for you. Play the first scene with no download or sign-up.',
+      'A story-driven browser RPG. Choose the route, ready your party, and fight in turns or let them fight for you. Play the first scene with no download or sign-up.',
     headline: 'You are reborn before a hundred-floor tower',
     play: 'Play the first scene',
     language: 'Español',
   },
   es: {
-    title: 'Void Layer: RPG narrativo de combate automático',
+    title: 'Void Layer: RPG narrativo de combate por turnos',
     description:
-      'RPG narrativo para navegador. Elige la ruta, prepara a tu grupo y mira cómo pelea por ti. Juega la primera escena, sin descargas ni registro.',
+      'RPG narrativo para navegador. Elige la ruta, prepara a tu grupo y pelea por turnos o deja que pelee por ti. Juega la primera escena, sin descargas ni registro.',
     headline: 'Renaces frente a una torre de cien pisos',
     play: 'Jugar la primera escena',
     language: 'English',

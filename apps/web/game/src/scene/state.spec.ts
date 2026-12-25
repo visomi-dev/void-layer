@@ -1,98 +1,45 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Chapter, Combatant, ExpeditionResult } from '../expedition';
+import { playExpedition } from '../expedition';
+import type { Decision } from '../expedition';
 import { journeyConfig } from '../expedition/journey';
 
-import { attackPlayed, combatSnapshot, expeditionOf, initialState, reduce, sameRoster } from './state';
+import {
+  attackPlayed,
+  battleConfig,
+  battleOf,
+  combatSnapshot,
+  expeditionOf,
+  initialState,
+  isPlaying,
+  reduce,
+  settle,
+  turnToChoose,
+} from './state';
 import type { SceneAction, SceneState } from './state';
-
-const hero: Combatant = { id: 'hero', figureId: 'traveller', maxHealth: 20, attack: 5, defense: 1, speed: 5 };
-const rat: Combatant = { id: 'rat', figureId: 'goblin', maxHealth: 6, attack: 3, defense: 0, speed: 4 };
-const owl: Combatant = { id: 'owl', figureId: 'soul', maxHealth: 8, attack: 3, defense: 0, speed: 4 };
-const chapter: Chapter = {
-  id: 'test',
-  routes: [
-    {
-      id: 'low',
-      encounterIds: ['rats', 'owls'],
-      danger: 1,
-      ambushChance: 0,
-      reward: { itemId: 'coin', clueId: 'mark' },
-    },
-    { id: 'high', encounterIds: ['owls'], danger: 2, ambushChance: 0, reward: { itemId: 'key', clueId: 'door' } },
-  ],
-  preparations: [{ id: 'rest', bonus: { maxHealth: 5 } }],
-  encounters: [
-    { id: 'rats', enemies: [rat] },
-    { id: 'owls', enemies: [owl] },
-  ],
-};
-const cast = { chapter, party: [hero] };
-
-function roster(heroMaxHealth: number, [enemyId, enemyMaxHealth]: readonly [string, number]) {
-  return [
-    { id: 'hero', maxHealth: heroMaxHealth },
-    { id: enemyId, maxHealth: enemyMaxHealth },
-  ];
-}
-
-const victory: ExpeditionResult = {
-  outcome: 'victory',
-  reasons: ['preparation-held'],
-  events: [
-    { type: 'encounter-started', tick: 0, encounterId: 'rats', ambush: true, roster: roster(25, ['rat', 6]) },
-    { type: 'attack', tick: 1, actorId: 'rat', targetId: 'hero', damage: 3, critical: false, targetHealth: 22 },
-    { type: 'attack', tick: 2, actorId: 'hero', targetId: 'rat', damage: 6, critical: true, targetHealth: 0 },
-    { type: 'defeated', tick: 2, combatantId: 'rat' },
-    { type: 'encounter-ended', tick: 3, encounterId: 'rats', outcome: 'won' },
-    { type: 'encounter-started', tick: 4, encounterId: 'owls', ambush: false, roster: roster(25, ['owl', 8]) },
-    { type: 'attack', tick: 5, actorId: 'hero', targetId: 'owl', damage: 8, critical: false, targetHealth: 0 },
-    { type: 'defeated', tick: 5, combatantId: 'owl' },
-    { type: 'encounter-ended', tick: 6, encounterId: 'owls', outcome: 'won' },
-  ],
-  reward: { itemId: 'coin', clueId: 'mark' },
-  survivorIds: ['hero'],
-  ticks: 7,
-};
-const defeat: ExpeditionResult = {
-  outcome: 'defeat',
-  reasons: ['unprepared'],
-  events: [
-    { type: 'encounter-started', tick: 0, encounterId: 'owls', ambush: false, roster: roster(20, ['owl', 8]) },
-    { type: 'attack', tick: 1, actorId: 'owl', targetId: 'hero', damage: 20, critical: false, targetHealth: 0 },
-    { type: 'defeated', tick: 1, combatantId: 'hero' },
-    { type: 'encounter-ended', tick: 2, encounterId: 'owls', outcome: 'lost' },
-  ],
-  reward: null,
-  survivorIds: [],
-  ticks: 3,
-};
-
-function play(actions: readonly SceneAction[], from: SceneState = initialState) {
-  return actions.reduce(reduce, from);
-}
-
-const SET_OUT = 1_000_000;
-const BACK = SET_OUT + journeyConfig.durationMs;
-const journey = {
-  routeId: 'low',
-  preparationId: 'rest',
-  loadout: [],
-  seed: 7,
-  startedAt: SET_OUT,
-  durationMs: journeyConfig.durationMs,
-  claimedAt: null,
-};
-const setOut: readonly SceneAction[] = [
-  { type: 'begin' },
-  { type: 'choose-route', routeId: 'low' },
-  { type: 'depart', preparationId: 'rest', loadout: [], seed: 7, now: SET_OUT },
-];
-/** Up to the start of the combat: the party sets out, comes back and is received. */
-const depart: readonly SceneAction[] = [...setOut, { type: 'receive', now: BACK, result: victory }];
+import {
+  advance,
+  cast,
+  chapter,
+  defeat,
+  depart,
+  hero,
+  journey,
+  LATER,
+  play,
+  run,
+  SET_OUT,
+  showing,
+  skills,
+  skip,
+  strike,
+  takeControl,
+  unsteered,
+  victory,
+} from './state.fixture';
 
 describe('scene state', () => {
-  it('walks from the intro to the combat', () => {
+  it('walks from the intro to the combat, which waits on the first turn of the party', () => {
     expect(initialState.step).toBe('intro');
     expect(play([{ type: 'begin' }]).step).toBe('routes');
     expect(play(depart.slice(0, 2))).toMatchObject({ step: 'preparation', routeId: 'low' });
@@ -100,109 +47,107 @@ describe('scene state', () => {
       step: 'combat',
       routeId: 'low',
       preparationId: 'rest',
-      journey: { ...journey, claimedAt: BACK },
+      journey,
       seed: 7,
-      result: victory,
+      battle: playExpedition(expeditionOf(cast, journey), [], false),
       played: 0,
+      mode: 'auto',
       clueIds: [],
     });
+    expect(play(depart).battle?.turn).toMatchObject({ actorId: 'hero', targetIds: ['rat'] });
+  });
+
+  it('starts every battle in the configured mode', () => {
+    expect(battleConfig.startingMode).toBe('auto');
+    expect(initialState.mode).toBe(battleConfig.startingMode);
+
+    const again = play([takeControl, skip, { type: 'choose-route', routeId: 'high' }, depart[2]], play(depart));
+
+    expect(again).toMatchObject({ step: 'combat', mode: battleConfig.startingMode });
   });
 
   it('ignores actions that do not belong to the current step', () => {
     const ignored: readonly SceneAction[] = [
       { type: 'choose-route', routeId: 'low' },
       { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
-      { type: 'receive', now: BACK, result: victory },
-      { type: 'advance' },
-      { type: 'skip' },
+      advance,
+      strike('rat'),
+      takeControl,
+      skip,
       { type: 'return' },
     ];
 
     for (const action of ignored) {
-      expect(reduce(initialState, action)).toBe(initialState);
+      expect(reduce(initialState, action, cast)).toBe(initialState);
     }
 
     const fighting = play(depart);
 
-    expect(reduce(fighting, { type: 'begin' })).toBe(fighting);
-    expect(reduce(fighting, { type: 'choose-route', routeId: 'high' })).toBe(fighting);
-    expect(reduce(fighting, { type: 'return' })).toBe(fighting);
+    expect(reduce(fighting, { type: 'begin' }, cast)).toBe(fighting);
+    expect(reduce(fighting, { type: 'choose-route', routeId: 'high' }, cast)).toBe(fighting);
+    expect(reduce(fighting, { type: 'return' }, cast)).toBe(fighting);
+    expect(reduce(fighting, depart[2], cast)).toBe(fighting);
   });
 
-  it('plays the combat back one tick at a time and then shows the result', () => {
+  it('plays a battle back one tick at a time and then shows the result', () => {
     const played: number[] = [];
-    let state = play(depart);
+    let state = showing(victory);
 
     while (state.step === 'combat') {
-      state = reduce(state, { type: 'advance' });
+      state = reduce(state, advance, cast);
       played.push(state.played);
     }
 
     // The defeats share the tick of the attack that caused them.
     expect(played).toEqual([1, 2, 4, 5, 6, 8, 9]);
     expect(state).toMatchObject({ step: 'result', clueIds: ['mark'] });
-    expect(reduce(state, { type: 'advance' })).toBe(state);
+    expect(reduce(state, advance, cast)).toBe(state);
   });
 
   it('reports an attack only for the action that played it', () => {
     const struck: (string | null)[] = [];
-    let state = play(depart);
+    let state = showing(victory);
 
     while (state.step === 'combat') {
       const before = state;
 
-      state = reduce(state, { type: 'advance' });
+      state = reduce(state, advance, cast);
       struck.push(attackPlayed(before, state)?.actorId ?? null);
     }
 
     // The tick that ends an encounter still shows the last attack but plays none.
     expect(struck).toEqual([null, 'rat', 'hero', null, null, 'hero', null]);
-    expect(combatSnapshot(cast, play([...depart, ...Array<SceneAction>(4).fill({ type: 'advance' })]))).toMatchObject({
+    expect(combatSnapshot(cast, { ...showing(victory), played: 5 })).toMatchObject({
       ended: 'won',
       lastAttack: { actorId: 'hero' },
     });
     expect(attackPlayed(initialState, play(depart))).toBeNull();
   });
 
-  it('skips to the result', () => {
-    expect(play([...depart, { type: 'advance' }, { type: 'skip' }])).toMatchObject({
-      step: 'result',
-      played: victory.events.length,
-      clueIds: ['mark'],
-    });
-  });
-
   it('gains no clue from a defeat', () => {
-    const state = play([
-      { type: 'begin' },
-      { type: 'choose-route', routeId: 'high' },
-      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
-      { type: 'receive', now: BACK, result: defeat },
-      { type: 'skip' },
-    ]);
+    const state = settle(showing(defeat));
 
     expect(state).toMatchObject({ step: 'result', clueIds: [] });
   });
 
   it('offers a new decision after the result and keeps each clue once', () => {
-    const first = play([...depart, { type: 'skip' }]);
-    const other = reduce(first, { type: 'choose-route', routeId: 'high' });
+    const first = play([...depart, skip]);
+    const other = reduce(first, { type: 'choose-route', routeId: 'high' }, cast);
 
+    expect(first).toMatchObject({ step: 'result', clueIds: ['mark'] });
     expect(other).toMatchObject({
       step: 'preparation',
       routeId: 'high',
-      result: null,
+      journey: null,
+      battle: null,
       seed: null,
       played: 0,
       clueIds: ['mark'],
     });
-    expect(reduce(other, { type: 'return' })).toMatchObject({ step: 'routes', clueIds: ['mark'] });
-    expect(reduce(first, { type: 'return' })).toMatchObject({ step: 'routes', result: null, clueIds: ['mark'] });
+    expect(reduce(other, { type: 'return' }, cast)).toMatchObject({ step: 'routes', clueIds: ['mark'] });
+    expect(reduce(first, { type: 'return' }, cast)).toMatchObject({ step: 'routes', battle: null, clueIds: ['mark'] });
 
-    const again = play(
-      [{ type: 'return' }, { type: 'choose-route', routeId: 'low' }, ...depart.slice(2), { type: 'skip' }],
-      first,
-    );
+    const again = play([{ type: 'return' }, { type: 'choose-route', routeId: 'low' }, depart[2], skip], first);
 
     expect(again.clueIds).toEqual(['mark']);
   });
@@ -210,53 +155,49 @@ describe('scene state', () => {
   it('starts over from any step after the intro', () => {
     const fighting = play(depart);
 
-    expect(reduce(initialState, { type: 'start-over' })).toBe(initialState);
+    expect(reduce(initialState, { type: 'start-over' }, cast)).toBe(initialState);
 
     for (const state of [
       play(depart.slice(0, 1)),
       play(depart.slice(0, 2)),
-      play(setOut),
       fighting,
-      play([{ type: 'skip' }], fighting),
+      play([takeControl, strike('rat')], fighting),
+      play([skip], fighting),
     ]) {
-      expect(reduce(state, { type: 'start-over' })).toBe(initialState);
+      expect(reduce(state, { type: 'start-over' }, cast)).toBe(initialState);
     }
   });
 });
 
-describe('journey', () => {
-  const away = play(setOut);
+describe('setting out', () => {
+  it('meets the first encounter at once: there is no wait and nothing to receive', () => {
+    const fighting = play(depart);
 
-  it('sets out into the wait without deciding the expedition', () => {
-    expect(away).toEqual({
-      step: 'away',
-      routeId: 'low',
-      preparationId: 'rest',
-      journey,
-      result: null,
-      seed: null,
-      played: 0,
-      clueIds: [],
-    });
+    expect(fighting.step).toBe('combat');
+    expect(fighting.journey).toEqual(journey);
+    expect(fighting.battle?.events.map(({ type }) => type)).toEqual(['encounter-started']);
+    expect(isPlaying(fighting)).toBe(true);
   });
 
   it('records in the journey what each member took, and nothing when nothing was taken', () => {
-    const loadout = [{ memberId: 'hero', skillIds: ['brace'], equipmentIds: ['plate'] }];
+    const loadout = [{ memberId: 'hero', skillIds: ['cleave'], equipmentIds: [] }];
     const equipped = play([
-      ...setOut.slice(0, 2),
+      ...depart.slice(0, 2),
       { type: 'depart', preparationId: null, loadout, seed: 7, now: SET_OUT },
     ]);
 
-    expect(equipped).toMatchObject({ step: 'away', journey: { ...journey, preparationId: null, loadout } });
-    expect(play(setOut).journey?.loadout).toEqual([]);
+    expect(equipped).toMatchObject({ step: 'combat', journey: { ...journey, preparationId: null, loadout } });
+    expect(equipped.battle?.turn?.skillIds).toEqual(['cleave']);
+    expect(play(depart).journey?.loadout).toEqual([]);
+    expect(play(depart).battle?.turn?.skillIds).toEqual([]);
   });
 
   it('refuses a loadout over the limits instead of setting out with it', () => {
     const loadout = [{ memberId: 'hero', skillIds: ['a', 'b', 'c'], equipmentIds: [] }];
-    const atPreparation = play(setOut.slice(0, 2));
+    const atPreparation = play(depart.slice(0, 2));
 
     expect(() =>
-      reduce(atPreparation, { type: 'depart', preparationId: null, loadout, seed: 7, now: SET_OUT }),
+      reduce(atPreparation, { type: 'depart', preparationId: null, loadout, seed: 7, now: SET_OUT }, cast),
     ).toThrow('Invalid loadout');
   });
 
@@ -268,6 +209,7 @@ describe('journey', () => {
     expect(input).toEqual({
       chapter,
       equipment,
+      skills,
       party: [{ ...hero, skillIds: [], equipmentIds: ['plate'] }],
       routeId: 'low',
       preparationId: 'rest',
@@ -275,6 +217,7 @@ describe('journey', () => {
     });
     expect(expeditionOf(cast, journey)).toEqual({
       chapter,
+      skills,
       party: [hero],
       routeId: 'low',
       preparationId: 'rest',
@@ -284,212 +227,269 @@ describe('journey', () => {
 
   it('keeps the choice of leaving unprepared', () => {
     const unprepared = play([
-      ...setOut.slice(0, 2),
+      ...depart.slice(0, 2),
       { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
     ]);
 
-    expect(unprepared).toMatchObject({ step: 'away', preparationId: null, journey: { preparationId: null } });
-  });
-
-  it('does not receive the party before it is back', () => {
-    expect(reduce(away, { type: 'receive', now: SET_OUT, result: victory })).toBe(away);
-    expect(reduce(away, { type: 'receive', now: BACK - 1, result: victory })).toBe(away);
-  });
-
-  it('claims the journey when the party is received, then plays the combat to the result', () => {
-    const received = reduce(away, { type: 'receive', now: BACK + 5, result: victory });
-
-    expect(received).toMatchObject({
-      step: 'combat',
-      journey: { ...journey, claimedAt: BACK + 5 },
-      seed: 7,
-      result: victory,
-      played: 0,
-      clueIds: [],
-    });
-    expect(reduce(received, { type: 'skip' })).toMatchObject({
-      step: 'result',
-      journey: { ...journey, claimedAt: BACK + 5 },
-      clueIds: ['mark'],
-    });
-  });
-
-  it('resolves once when the party is received twice', () => {
-    const once = reduce(away, { type: 'receive', now: BACK, result: victory });
-    const atResult = reduce(once, { type: 'skip' });
-
-    expect(reduce(once, { type: 'receive', now: BACK + 1, result: victory })).toBe(once);
-    expect(reduce(atResult, { type: 'receive', now: BACK + 1, result: victory })).toBe(atResult);
-    // Even back on the wait, a claimed record yields nothing more.
-    const waitingAgain: SceneState = { ...atResult, step: 'away' };
-
-    expect(reduce(waitingAgain, { type: 'receive', now: BACK + 1, result: defeat })).toBe(waitingAgain);
-  });
-
-  it('lets nothing but the return or starting over end the wait', () => {
-    const ignored: readonly SceneAction[] = [
-      { type: 'begin' },
-      { type: 'choose-route', routeId: 'high' },
-      { type: 'depart', preparationId: null, loadout: [], seed: 8, now: BACK },
-      { type: 'advance' },
-      { type: 'skip' },
-      { type: 'return' },
-    ];
-
-    for (const action of ignored) {
-      expect(reduce(away, action)).toBe(away);
-    }
+    expect(unprepared).toMatchObject({ step: 'combat', preparationId: null, journey: { preparationId: null } });
   });
 
   it('does not set out while another journey holds the only place', () => {
-    const held = { ...play(setOut.slice(0, 2)), journey };
+    const held = { ...play(depart.slice(0, 2)), journey };
 
     expect(journeyConfig.maxConcurrent).toBe(1);
-    expect(reduce(held, { type: 'depart', preparationId: null, loadout: [], seed: 8, now: BACK })).toBe(held);
-  });
-
-  it('drops the claimed journey with its result, and all of it on starting over', () => {
-    const atResult = play([...depart, { type: 'skip' }]);
-
-    expect(reduce(atResult, { type: 'return' }).journey).toBeNull();
-    expect(reduce(atResult, { type: 'choose-route', routeId: 'high' }).journey).toBeNull();
-    expect(reduce(atResult, { type: 'start-over' })).toBe(initialState);
-    expect(reduce(away, { type: 'start-over' })).toBe(initialState);
+    expect(reduce(held, { type: 'depart', preparationId: null, loadout: [], seed: 8, now: LATER }, cast)).toBe(held);
   });
 
   it('sets out again after a result', () => {
     const again = play(
       [
         { type: 'choose-route', routeId: 'high' },
-        { type: 'depart', preparationId: null, loadout: [], seed: 9, now: BACK + 10 },
+        { type: 'depart', preparationId: null, loadout: [], seed: 9, now: LATER + 10 },
       ],
-      play([...depart, { type: 'skip' }]),
+      play([...depart, skip]),
     );
 
     expect(again).toMatchObject({
-      step: 'away',
-      journey: { routeId: 'high', preparationId: null, seed: 9, startedAt: BACK + 10, claimedAt: null },
-      result: null,
+      step: 'combat',
+      journey: { routeId: 'high', preparationId: null, seed: 9, startedAt: LATER + 10, decisions: [], claimedAt: null },
+      played: 0,
       clueIds: ['mark'],
     });
   });
+
+  it('claims on setting out a battle that ends before the party has a turn', () => {
+    // One blow fells this party, and its enemy is the quicker of the two.
+    const frail = { ...cast, party: [{ ...hero, maxHealth: 1, speed: 1 }] };
+    const lost = [
+      { type: 'begin' } as const,
+      { type: 'choose-route', routeId: 'high' } as const,
+      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT } as const,
+    ].reduce<SceneState>((state, action) => reduce(state, action, frail), initialState);
+
+    // There is no turn to wait on, so the outcome is due at once and is then played back.
+    expect(lost).toMatchObject({
+      step: 'combat',
+      played: 0,
+      journey: { decisions: [], claimedAt: SET_OUT },
+      battle: { turn: null, result: { outcome: 'defeat' } },
+    });
+    expect(isPlaying(lost)).toBe(true);
+    expect(reduce(reduce(lost, takeControl, frail), skip, frail)).toMatchObject({ step: 'result', clueIds: [] });
+    expect(settle(lost)).toMatchObject({ step: 'result', journey: lost.journey });
+  });
 });
 
-function at(played: number) {
-  return combatSnapshot(cast, { ...play(depart), played });
-}
+describe('a battle the party fights by itself', () => {
+  it('goes on turn by turn to the result that the unsteered expedition has', () => {
+    const state = run(play(depart));
 
-describe('combat snapshot', () => {
-  it('shows the unharmed, unprepared party before the combat', () => {
-    expect(combatSnapshot(cast, initialState)).toEqual({
-      encounterId: null,
-      ambush: false,
-      ended: null,
-      lastAttack: null,
-      lastAction: [],
-      standings: [{ id: 'hero', figureId: 'traveller', side: 'party', health: 20, maxHealth: 20 }],
+    expect(state.step).toBe('result');
+    expect(state.battle?.result).toEqual(unsteered);
+    expect(state.played).toBe(unsteered.events.length);
+    expect(state.clueIds).toEqual(unsteered.outcome === 'victory' ? ['mark'] : []);
+    // Every turn of the party was left to it, and is on the record.
+    expect(state.journey?.decisions.length).toBeGreaterThan(0);
+    expect(state.journey?.decisions.every((decision) => decision === 'auto')).toBe(true);
+  });
+
+  it('plays back one tick for each advance, deciding a turn only when the playback has caught up', () => {
+    let state = play(depart);
+    const ticks: number[] = [];
+
+    while (state.step === 'combat') {
+      const before = state;
+
+      state = reduce(state, advance, cast);
+
+      const shown = state.battle?.events.slice(before.played, state.played) ?? [];
+
+      // One advance shows the events of exactly one tick.
+      expect(new Set(shown.map(({ tick }) => tick)).size).toBe(1);
+      // A turn is decided only once everything before it is on screen.
+      expect(
+        state.journey?.decisions.length === before.journey?.decisions.length ||
+          before.played === before.battle?.events.length,
+      ).toBe(true);
+      ticks.push(shown[0].tick);
+    }
+
+    expect(ticks).toEqual(Array.from({ length: unsteered.ticks }, (_, tick) => tick));
+  });
+
+  it('claims the journey with the turn that ends the battle, before the rest is played back', () => {
+    let state = play(depart);
+
+    while (state.journey?.claimedAt === null) {
+      state = reduce(state, advance, cast);
+    }
+
+    // The outcome is decided and due; the last events are still to be shown.
+    expect(state).toMatchObject({ step: 'combat', journey: { claimedAt: LATER }, clueIds: [] });
+    expect(state.battle?.result).toEqual(unsteered);
+    expect(state.played).toBeLessThan(unsteered.events.length);
+    expect(settle(state)).toMatchObject({ step: 'result', clueIds: ['mark'] });
+    expect(run(state)).toEqual(settle(state));
+  });
+
+  it('skips to the result, leaving the rest to the party', () => {
+    const skipped = play([...depart, advance, skip]);
+
+    expect(skipped).toMatchObject({
+      step: 'result',
+      played: unsteered.events.length,
+      journey: { claimedAt: LATER },
+      clueIds: ['mark'],
     });
+    expect(skipped.battle?.result).toEqual(unsteered);
   });
 
-  it('adds the health of the preparation and the enemies of the current encounter', () => {
-    expect(at(1)).toMatchObject({
-      encounterId: 'rats',
-      ambush: true,
-      ended: null,
-      standings: [
-        { id: 'hero', side: 'party', health: 25, maxHealth: 25 },
-        { id: 'rat', figureId: 'goblin', side: 'enemy', health: 6, maxHealth: 6 },
-      ],
-    });
+  it('ignores a choice of the player', () => {
+    const fighting = play([...depart, advance]);
+
+    expect(turnToChoose(fighting)).toBeNull();
+    expect(reduce(fighting, strike('rat'), cast)).toBe(fighting);
+  });
+});
+
+describe('a battle the player steers', () => {
+  const fighting = play([...depart, advance]);
+  const steering = reduce(fighting, takeControl, cast);
+
+  it('takes control at any turn and hands it back, without touching the battle', () => {
+    expect(steering).toEqual({ ...fighting, mode: 'manual' });
+    expect(reduce(steering, { type: 'set-mode', mode: 'auto' }, cast)).toEqual(fighting);
   });
 
-  it('shows the maximum health that the simulation fought with, not the base one', () => {
-    // More than the base value and the preparation together, as with equipment or a passive.
-    const [started, ...rest] = victory.events;
-    const equipped = { ...started, roster: roster(40, ['rat', 9]) };
-    const state = { ...play(depart), result: { ...victory, events: [equipped, ...rest] } };
-
-    expect(combatSnapshot(cast, state).standings).toEqual([
-      { id: 'hero', figureId: 'traveller', side: 'party', health: 40, maxHealth: 40 },
-    ]);
-    expect(combatSnapshot(cast, { ...state, played: 2 }).standings).toEqual([
-      { id: 'hero', figureId: 'traveller', side: 'party', health: 22, maxHealth: 40 },
-      { id: 'rat', figureId: 'goblin', side: 'enemy', health: 9, maxHealth: 9 },
-    ]);
+  it('waits on the turn of the party for as long as it takes', () => {
+    expect(isPlaying(steering)).toBe(false);
+    expect(turnToChoose(steering)).toEqual(steering.battle?.turn);
+    expect(reduce(steering, advance, cast)).toBe(steering);
+    expect(reduce(steering, { type: 'advance', now: LATER + 365 * 86_400_000 }, cast)).toBe(steering);
   });
 
-  it('follows the health of each target and the end of the encounter', () => {
-    expect(at(4)).toMatchObject({
-      ended: null,
-      lastAttack: { actorId: 'hero', targetId: 'rat', critical: true },
-      standings: [
-        { id: 'hero', health: 22 },
-        { id: 'rat', health: 0 },
-      ],
-    });
-    expect(at(5).ended).toBe('won');
+  it('finishes the playback before it offers the turn', () => {
+    const early = reduce(play(depart), takeControl, cast);
+
+    // The encounter has not been shown yet.
+    expect(turnToChoose(early)).toBeNull();
+    expect(isPlaying(early)).toBe(true);
+    expect(reduce(early, strike('rat'), cast)).toBe(early);
+    expect(turnToChoose(run(early))).toMatchObject({ actorId: 'hero' });
   });
 
-  it('replaces the enemies and keeps the wounds of the party in the next encounter', () => {
-    expect(at(6)).toMatchObject({
-      encounterId: 'owls',
-      ambush: false,
-      ended: null,
-      lastAttack: null,
-      standings: [
-        { id: 'hero', health: 22, maxHealth: 25 },
-        { id: 'owl', health: 8 },
-      ],
-    });
+  it('records the choice, shows it at once and lets the enemies answer', () => {
+    const chosen = reduce(steering, strike('rat'), cast);
+    const decision = { actorId: 'hero', action: 'attack', targetId: 'rat' };
+
+    expect(chosen.journey?.decisions).toEqual([decision]);
+    expect(chosen.battle).toEqual(playExpedition(expeditionOf(cast, journey), [decision as Decision], false));
+    // The attack of the hero is on screen; whatever the rat answers is played back after it.
+    expect(chosen.battle?.events[chosen.played - 1]).toMatchObject({ tick: 1 });
+    expect(chosen.battle?.events[1]).toMatchObject({ type: 'attack', actorId: 'hero', targetId: 'rat' });
+    expect(attackPlayed(steering, chosen)).toMatchObject({ actorId: 'hero', targetId: 'rat' });
+    expect(run(chosen).mode).toBe('manual');
   });
 
-  it('holds the last turn played: the attack alone, until the next one replaces it', () => {
-    const [, ratHits, heroHits, , ended, started, lastHit] = victory.events;
-
-    expect(at(1).lastAction).toEqual([]);
-    expect(at(2).lastAction).toEqual([ratHits]);
-    // The defeat that the attack causes is told by the health, not as an action of its own.
-    expect(at(4).lastAction).toEqual([heroHits]);
-    // The end of the encounter is no turn, so the last one still stands beside it.
-    expect(victory.events[4]).toBe(ended);
-    expect(at(5).lastAction).toEqual([heroHits]);
-    // Nobody has acted yet in the next encounter.
-    expect(victory.events[5]).toBe(started);
-    expect(at(6).lastAction).toEqual([]);
-    expect(at(7).lastAction).toEqual([lastHit]);
-  });
-
-  it('holds a skill with what it causes, a ward with the hit it answers, and a guard alone', () => {
-    const events: ExpeditionResult['events'] = [
-      { type: 'encounter-started', tick: 0, encounterId: 'rats', ambush: false, roster: roster(25, ['rat', 6]) },
-      { type: 'attack', tick: 1, actorId: 'rat', targetId: 'hero', damage: 30, critical: false, targetHealth: 1 },
-      { type: 'warded', tick: 1, targetId: 'hero', equipmentId: 'plate' },
-      { type: 'skill-used', tick: 2, actorId: 'hero', skillId: 'rest', targetId: 'hero' },
-      { type: 'healed', tick: 2, targetId: 'hero', amount: 6, targetHealth: 7 },
-      { type: 'skill-used', tick: 3, actorId: 'rat', skillId: 'brace', targetId: 'rat' },
-      { type: 'skill-used', tick: 4, actorId: 'hero', skillId: 'cleave', targetId: 'rat' },
-      { type: 'attack', tick: 4, actorId: 'hero', targetId: 'rat', damage: 1, critical: false, targetHealth: 5 },
+  it('refuses a choice that the turn does not offer and changes nothing', () => {
+    const illegal: readonly SceneAction[] = [
+      strike('owl'),
+      strike('hero'),
+      { type: 'decide', decision: { actorId: 'rat', action: 'attack', targetId: 'hero' }, now: LATER },
+      { type: 'decide', decision: { actorId: 'hero', action: 'skill', skillId: 'cleave' }, now: LATER },
+      { type: 'decide', decision: { actorId: 'hero', action: 'attack', targetId: '' }, now: LATER },
     ];
-    const state = { ...play(depart), result: { ...victory, events } };
-    const after = (played: number) => combatSnapshot(cast, { ...state, played });
 
-    expect(after(3)).toMatchObject({ lastAction: events.slice(1, 3), lastAttack: events[1] });
-    expect(after(3).standings[0]).toMatchObject({ id: 'hero', health: 1 });
-    expect(after(5)).toMatchObject({ lastAction: events.slice(3, 5), lastAttack: events[1] });
-    expect(after(5).standings[0]).toMatchObject({ id: 'hero', health: 7 });
-    // A guard causes nothing on its tick: the turn is the skill alone, not the attack before it.
-    expect(after(6).lastAction).toEqual([events[5]]);
-    expect(after(8)).toMatchObject({ lastAction: events.slice(6, 8), lastAttack: events[7] });
+    for (const action of illegal) {
+      expect(reduce(steering, action, cast)).toBe(steering);
+    }
   });
 
-  it('tells whether the rendered combatants are still the current ones', () => {
-    const { standings } = at(2);
+  it('plays to the result with every turn chosen, and the record tells the same battle', () => {
+    let state = steering;
 
-    expect(sameRoster(['hero', 'rat'], standings)).toBe(true);
-    expect(sameRoster(['hero'], standings)).toBe(false);
-    // A dropped enemy leaves no id that is new, only one that is gone.
-    expect(sameRoster(['hero', 'rat', 'owl'], standings)).toBe(false);
-    expect(sameRoster(['hero', 'owl'], standings)).toBe(false);
-    expect(sameRoster(['rat', 'hero'], standings)).toBe(false);
+    while (state.step === 'combat') {
+      const turn = turnToChoose(state);
+
+      state = turn ? reduce(state, strike(turn.targetIds[0]), cast) : reduce(state, advance, cast);
+    }
+
+    const { journey: claimed, battle } = state;
+
+    expect(claimed?.claimedAt).toBe(LATER);
+    expect(claimed?.decisions).not.toContain('auto');
+    expect(battle?.result).not.toBeNull();
+    // Nothing but the stored record is needed to fight the same battle again.
+    expect(battleOf(cast, JSON.parse(JSON.stringify(claimed)) as NonNullable<typeof claimed>)).toEqual(battle);
+  });
+
+  it('switches at any turn: the record keeps who decided each one', () => {
+    let state = reduce(steering, strike('rat'), cast);
+
+    state = run(reduce(run(state), { type: 'set-mode', mode: 'auto' }, cast));
+
+    const [first, ...rest] = state.journey?.decisions ?? [];
+
+    expect(state.step).toBe('result');
+    expect(first).toEqual({ actorId: 'hero', action: 'attack', targetId: 'rat' });
+    expect(rest.every((decision) => decision === 'auto')).toBe(true);
+    expect(battleOf(cast, state.journey!)).toEqual(state.battle);
+  });
+
+  it('skips from a turn of the player: the choices made stay, the rest is left to the party', () => {
+    const chosen = run(reduce(steering, strike('rat'), cast));
+    const skipped = reduce(chosen, skip, cast);
+
+    expect(skipped).toMatchObject({ step: 'result', journey: { claimedAt: LATER } });
+    expect(skipped.journey?.decisions).toEqual(chosen.journey?.decisions);
+    expect(skipped.battle?.events.slice(0, chosen.battle?.events.length)).toEqual(chosen.battle?.events);
+    expect(skipped.battle).toEqual(battleOf(cast, skipped.journey!));
+  });
+});
+
+describe('claiming', () => {
+  it('resolves once: a claimed journey yields nothing more, whatever is asked of it', () => {
+    const atResult = play([...depart, skip]);
+    // Even back in the combat, a claimed record is only played back.
+    const again: SceneState = { ...atResult, step: 'combat', played: 0, clueIds: [] };
+    const later: SceneAction = { type: 'skip', now: LATER + 5000 };
+
+    expect(reduce(atResult, later, cast)).toBe(atResult);
+    expect(reduce(again, later, cast)).toMatchObject({ step: 'result', journey: { claimedAt: LATER } });
+    expect(reduce(again, strike('rat'), cast)).toBe(again);
+    expect(run(again)).toMatchObject({ step: 'result', journey: atResult.journey, clueIds: ['mark'] });
+  });
+
+  it('never expires: a battle left for years goes on from the same turn', () => {
+    const years = SET_OUT + 20 * 365 * 86_400_000;
+    const left = reduce(play([...depart, advance]), takeControl, cast);
+    const back = reduce(
+      left,
+      { type: 'decide', decision: { actorId: 'hero', action: 'attack', targetId: 'rat' }, now: years },
+      cast,
+    );
+
+    expect(back.journey).toMatchObject({ startedAt: SET_OUT, claimedAt: null });
+    expect(reduce(back, { type: 'skip', now: years }, cast)).toMatchObject({
+      step: 'result',
+      journey: { startedAt: SET_OUT, claimedAt: years },
+    });
+  });
+
+  it('drops the claimed journey with its result, and all of it on starting over', () => {
+    const atResult = play([...depart, skip]);
+
+    expect(reduce(atResult, { type: 'return' }, cast).journey).toBeNull();
+    expect(reduce(atResult, { type: 'choose-route', routeId: 'high' }, cast).journey).toBeNull();
+    expect(reduce(atResult, { type: 'start-over' }, cast)).toBe(initialState);
+  });
+
+  it('refuses the battle of a record that is over and not claimed, or that an illegal decision made', () => {
+    const { journey: claimed } = run(play(depart));
+    const decision: Decision = { actorId: 'hero', action: 'attack', targetId: 'owl' };
+
+    expect(() => battleOf(cast, { ...claimed!, claimedAt: null })).toThrow('Unclaimed journey');
+    expect(() => battleOf(cast, { ...journey, decisions: [decision] })).toThrow('Illegal decision');
+    expect(() => battleOf(cast, { ...journey, decisions: [decision], claimedAt: LATER })).toThrow('Illegal decision');
   });
 });

@@ -5,28 +5,30 @@ import { fill } from '../content/texts';
 import type { Texts, UiKey } from '../content/texts';
 import { MAX_EQUIPMENT, MAX_SKILLS, assignLoadout, isPartyLoadout } from '../expedition';
 import type { Chapter, PartyLoadout } from '../expedition';
-import type { JourneyProgress } from '../expedition/journey';
 
-import { formatRemaining } from './countdown';
-import { explainLoadout } from './explanation';
+import { createCombatView } from './combat-view';
+import type { CombatIntent } from './combat-view';
+import { button, element } from './dom';
+import { explainLoadout, reasonsToTell } from './explanation';
 import type { LoadoutEffect } from './explanation';
-import { sameRoster } from './state';
-import type { ActionEvent, Cast, CombatSnapshot, SceneState, Standing } from './state';
+import type { Cast, CombatSnapshot, SceneState } from './state';
 
 /** What the player asked for. The caller turns an intent into a state action. */
 export type Intent =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
   | { readonly type: 'depart'; readonly preparationId: string | null; readonly loadout: PartyLoadout }
-  | { readonly type: 'receive' }
-  | { readonly type: 'skip' }
+  | CombatIntent
   | { readonly type: 'return' }
   | { readonly type: 'start-over' };
 
 export type ViewOptions = {
   /** Rebuilt on every step. */
   readonly step: HTMLElement;
-  /** Polite live region. It changes only when an encounter starts or ends and at the outcome. */
+  /**
+   * Polite live region. It changes when an encounter starts or ends and at the outcome; while
+   * the player chooses the turns, also on each of them, with what happened since the last one.
+   */
   readonly status: HTMLElement;
   /** Holds the controls that outlive a step; hidden on the intro, where there is nothing to erase. */
   readonly controls: HTMLElement;
@@ -64,24 +66,6 @@ const verdictKeys = {
   'defeat-defeat': 'loadoutNotEnough',
   'defeat-victory': 'loadoutCostly',
 } as const satisfies Record<string, UiKey>;
-
-export function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', className = '') {
-  const node = document.createElement(tag);
-
-  node.textContent = text;
-  node.className = className;
-
-  return node;
-}
-
-function button(label: string, onClick: () => void, className = '') {
-  const node = element('button', label, className);
-
-  node.type = 'button';
-  node.addEventListener('click', onClick);
-
-  return node;
-}
 
 /**
  * A native radio group with a submit button, which is the last child of the form. Each radio
@@ -134,19 +118,7 @@ function choiceForm(
 export function createView({ step, status, controls, texts, chapter, cast, onIntent }: ViewOptions) {
   const { ui } = texts;
   let shown: SceneState['step'] | null = null;
-  let healths = new Map<string, HTMLElement>();
-  let action: HTMLElement | null = null;
-  let wait: {
-    readonly heading: HTMLElement;
-    readonly route: HTMLElement;
-    readonly timeLeft: HTMLElement;
-    readonly meter: HTMLProgressElement;
-    readonly receive: HTMLElement;
-  } | null = null;
-
-  function healthText(target: Standing) {
-    return target.health > 0 ? fill(ui.health, { health: target.health, max: target.maxHealth }) : ui.fallen;
-  }
+  const combat = createCombatView({ step, texts, cast, onIntent });
 
   function intro() {
     const chapterTexts = texts.chapters[chapter.id];
@@ -277,81 +249,8 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     return group;
   }
 
-  /** The wait and the action that ends it. `updateAway` fills them in and shows whichever applies. */
-  function away() {
-    const heading = element('h2');
-    const route = element('p');
-    const timeLeft = element('p', '', 'time-left');
-    const meter = element('progress');
-    const receive = button(ui.receive, () => onIntent({ type: 'receive' }), 'primary');
-
-    meter.max = 1;
-    meter.setAttribute('aria-label', ui.journeyProgress);
-    wait = { heading, route, timeLeft, meter, receive };
-
-    return [heading, route, timeLeft, meter, receive];
-  }
-
-  /** Text is written only when it changes, so a tick that shows nothing new touches nothing. */
-  function write(node: HTMLElement, text: string) {
-    if (node.textContent !== text) {
-      node.textContent = text;
-    }
-  }
-
-  /**
-   * Runs on every tick and never moves focus. The journey can also be replaced while the
-   * step stays the same, when another tab set out again, so the route is written here too.
-   */
-  function updateAway(state: SceneState, journey: JourneyProgress) {
-    const { heading, route, timeLeft, meter, receive } = wait!;
-
-    write(heading, journey.done ? ui.backHeading : ui.awayHeading);
-    write(route, texts.routes[state.routeId!].name);
-    write(timeLeft, fill(ui.timeLeft, { time: formatRemaining(journey.remainingMs) }));
-    meter.value = journey.fraction;
-    timeLeft.hidden = journey.done;
-    receive.hidden = !journey.done;
-  }
-
-  function standings(heading: string, side: Standing['side'], snapshot: CombatSnapshot) {
-    const group = element('div', '', 'standings');
-    const title = element('h3', heading);
-    const list = element('ul');
-
-    title.id = `standings-${side}`;
-    list.setAttribute('aria-labelledby', title.id);
-
-    for (const target of snapshot.standings.filter((candidate) => candidate.side === side)) {
-      const item = element('li');
-      const health = element('span', healthText(target), 'health');
-
-      healths.set(target.id, health);
-      item.append(element('span', texts.combatants[target.id]), health);
-      list.append(item);
-    }
-
-    group.append(title, list);
-
-    return group;
-  }
-
-  function combat(snapshot: CombatSnapshot) {
-    healths = new Map();
-    action = element('p', '', 'action');
-
-    return [
-      element('h2', ui.combatHeading),
-      element('p', ui.combatHint),
-      standings(ui.party, 'party', snapshot),
-      standings(ui.enemies, 'enemy', snapshot),
-      action,
-      button(ui.skip, () => onIntent({ type: 'skip' })),
-    ];
-  }
-
   function reward(state: SceneState) {
-    const earned = state.result?.reward;
+    const earned = state.battle?.result?.reward;
 
     if (!earned) {
       return [element('p', ui.nothingGained)];
@@ -372,13 +271,17 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
 
   /**
    * Why it ended this way. With a loadout: the reasons that still hold, what each skill and
-   * item did, and whether the outcome would have been another without them.
+   * item did, and, for a party that fought by itself, whether the outcome would have been
+   * another without them.
    */
   function reasons(state: SceneState) {
-    const explanation = state.journey && state.result ? explainLoadout(cast, state.journey, state.result) : null;
+    const outcome = state.battle?.result;
+    const explanation = state.journey && outcome ? explainLoadout(cast, state.journey, outcome) : null;
 
-    if (!explanation || !state.result) {
-      return (state.result?.reasons ?? []).map((reason) => element('p', texts.reasons[reason]));
+    if (!explanation || !outcome) {
+      const told = outcome ? reasonsToTell(state.journey, outcome) : [];
+
+      return told.map((reason) => element('p', texts.reasons[reason]));
     }
 
     const heading = element('h3', ui.loadoutHeading);
@@ -404,7 +307,8 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       ...explanation.reasons.map((reason) => element('p', texts.reasons[reason])),
       heading,
       list,
-      element('p', ui[verdictKeys[`${state.result.outcome}-${explanation.without}`]]),
+      // Nothing is said about the expedition without the loadout when there is none to compare with.
+      ...(explanation.without ? [element('p', ui[verdictKeys[`${outcome.outcome}-${explanation.without}`]])] : []),
     ];
   }
 
@@ -468,11 +372,8 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       case 'preparation': {
         return preparation(state);
       }
-      case 'away': {
-        return away();
-      }
       case 'combat': {
-        return combat(snapshot);
+        return combat.build(snapshot);
       }
       case 'result': {
         return result(state);
@@ -480,88 +381,26 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     }
   }
 
-  function statusText(state: SceneState, snapshot: CombatSnapshot, journey: JourneyProgress | null) {
+  /** What the live region says, or `null` to leave what it says: nothing new is to be told. */
+  function statusText(state: SceneState, snapshot: CombatSnapshot) {
     if (state.step === 'result') {
-      return state.result?.outcome === 'victory' ? ui.victory : ui.defeat;
+      return state.battle?.result?.outcome === 'victory' ? ui.victory : ui.defeat;
     }
 
-    if (state.step === 'away') {
-      return journey?.done ? ui.journeyBack : '';
-    }
-
-    if (state.step !== 'combat' || snapshot.encounterId === null) {
-      return '';
-    }
-
-    if (snapshot.ended) {
-      return snapshot.ended === 'won' ? ui.encounterWon : ui.encounterLost;
-    }
-
-    const encounter = fill(ui.encounter, { encounter: texts.encounters[snapshot.encounterId] });
-
-    return snapshot.ambush ? `${encounter} ${ui.ambush}` : encounter;
-  }
-
-  /** One sentence for each event of a turn. */
-  function actionText(event: ActionEvent) {
-    const target = texts.combatants[event.targetId];
-
-    switch (event.type) {
-      case 'attack': {
-        const actor = texts.combatants[event.actorId];
-
-        return fill(event.critical ? ui.criticalAttack : ui.attack, { actor, target, damage: event.damage });
-      }
-      case 'skill-used': {
-        const actor = texts.combatants[event.actorId];
-
-        return fill(ui.skillUsed, { actor, skill: texts.skills[event.skillId].name, target });
-      }
-      case 'healed': {
-        return fill(ui.healed, { target, amount: event.amount });
-      }
-      case 'warded': {
-        return fill(ui.warded, { item: texts.equipment[event.equipmentId].name, target });
-      }
-    }
-  }
-
-  function updateCombat(snapshot: CombatSnapshot) {
-    // A new encounter changes the enemies, so the lists are rebuilt around the same controls.
-    if (!sameRoster([...healths.keys()], snapshot.standings)) {
-      const lists = step.querySelectorAll('.standings');
-
-      healths = new Map();
-      lists[0].replaceWith(standings(ui.party, 'party', snapshot));
-      lists[1].replaceWith(standings(ui.enemies, 'enemy', snapshot));
-    }
-
-    for (const target of snapshot.standings) {
-      healths.get(target.id)!.textContent = healthText(target);
-    }
-
-    // The whole last turn, so that the line never tells less than the health beside it: a
-    // guard or a heal replaces the attack before it, and a ward follows the hit it answers.
-    action!.textContent = snapshot.lastAction.map(actionText).join(' ');
+    return state.step === 'combat' ? combat.statusText(state, snapshot) : '';
   }
 
   const startOverDialog = startOver();
 
   return {
-    /**
-     * `journey` is how far the party of the away step is. `notice` is said in the live region
-     * while the scene itself has nothing to say.
-     */
-    render(state: SceneState, snapshot: CombatSnapshot, journey: JourneyProgress | null, notice = '') {
+    /** `notice` is said in the live region while the scene itself has nothing to say. */
+    render(state: SceneState, snapshot: CombatSnapshot, notice = '') {
       const changed = state.step !== shown;
+      // The first render leaves focus alone so the page loads like any other document.
+      const moveFocus = shown !== null;
 
       if (changed) {
         const [heading, ...rest] = build(state, snapshot);
-
-        // The away step is filled in before it is shown, so its heading has its text when focused.
-        if (state.step === 'away' && journey) {
-          updateAway(state, journey);
-        }
 
         step.dataset['step'] = state.step;
         step.replaceChildren(heading, ...rest);
@@ -574,8 +413,7 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
         }
 
         // Moving focus to the new heading keeps keyboard and screen reader users in place.
-        // The first render leaves focus alone so the page loads like any other document.
-        if (shown !== null) {
+        if (moveFocus) {
           heading.tabIndex = -1;
           heading.focus();
         }
@@ -584,17 +422,14 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       }
 
       if (state.step === 'combat') {
-        updateCombat(snapshot);
+        // A step that just took focus keeps it: its heading comes before the turn.
+        combat.update(state, snapshot, moveFocus && !changed);
       }
 
-      if (!changed && state.step === 'away' && journey) {
-        updateAway(state, journey);
-      }
+      const text = statusText(state, snapshot);
 
-      const text = statusText(state, snapshot, journey) || notice;
-
-      if (status.textContent !== text) {
-        status.textContent = text;
+      if (text !== null && status.textContent !== (text || notice)) {
+        status.textContent = text || notice;
       }
     },
   };
