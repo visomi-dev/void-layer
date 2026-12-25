@@ -10,6 +10,8 @@ export type SceneState = {
   readonly routeId: string | null;
   readonly preparationId: string | null;
   readonly result: ExpeditionResult | null;
+  /** Seed that produced `result`, kept so a saved game can compute the same result again. */
+  readonly seed: number | null;
   /** Number of combat events already played back. */
   readonly played: number;
   /** Clues gathered so far, in the order they were found. */
@@ -19,18 +21,26 @@ export type SceneState = {
 export type SceneAction =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
-  | { readonly type: 'depart'; readonly preparationId: string | null; readonly result: ExpeditionResult }
+  | {
+      readonly type: 'depart';
+      readonly preparationId: string | null;
+      readonly seed: number;
+      readonly result: ExpeditionResult;
+    }
   /** Plays back the next tick of the combat. */
   | { readonly type: 'advance' }
   | { readonly type: 'skip' }
   /** Goes back to the route choice, keeping the gathered clues. */
-  | { readonly type: 'return' };
+  | { readonly type: 'return' }
+  /** Forgets everything and goes back to the intro. */
+  | { readonly type: 'start-over' };
 
 export const initialState: SceneState = {
   step: 'intro',
   routeId: null,
   preparationId: null,
   result: null,
+  seed: null,
   played: 0,
   clueIds: [],
 };
@@ -68,6 +78,7 @@ const stepsOf: Readonly<Record<SceneAction['type'], readonly Step[]>> = {
   advance: ['combat'],
   skip: ['combat'],
   return: ['preparation', 'result'],
+  'start-over': ['routes', 'preparation', 'combat', 'result'],
 };
 
 /** Returns the next state. An action that does not apply to the current step changes nothing. */
@@ -81,19 +92,24 @@ export function reduce(state: SceneState, action: SceneAction): SceneState {
   switch (action.type) {
     case 'begin':
     case 'return': {
-      return { ...state, step: 'routes', result: null, played: 0 };
+      return { ...state, step: 'routes', result: null, seed: null, played: 0 };
     }
     case 'choose-route': {
-      return { ...state, step: 'preparation', routeId: action.routeId, result: null, played: 0 };
+      return { ...state, step: 'preparation', routeId: action.routeId, result: null, seed: null, played: 0 };
     }
     case 'depart': {
-      return playTo({ ...state, step: 'combat', preparationId: action.preparationId, result: action.result }, 0);
+      const { preparationId, seed, result } = action;
+
+      return playTo({ ...state, step: 'combat', preparationId, seed, result }, 0);
     }
     case 'advance': {
       return playTo(state, afterNextTick(events, state.played));
     }
     case 'skip': {
       return playTo(state, events.length);
+    }
+    case 'start-over': {
+      return initialState;
     }
   }
 }

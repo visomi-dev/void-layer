@@ -14,13 +14,16 @@ export type Intent =
   | { readonly type: 'choose-route'; readonly routeId: string }
   | { readonly type: 'depart'; readonly preparationId: string | null }
   | { readonly type: 'skip' }
-  | { readonly type: 'return' };
+  | { readonly type: 'return' }
+  | { readonly type: 'start-over' };
 
 export type ViewOptions = {
   /** Rebuilt on every step. */
   readonly step: HTMLElement;
   /** Polite live region. It changes only when an encounter starts or ends and at the outcome. */
   readonly status: HTMLElement;
+  /** Holds the controls that outlive a step; hidden on the intro, where there is nothing to erase. */
+  readonly controls: HTMLElement;
   readonly texts: Texts;
   readonly chapter: Chapter;
   readonly onIntent: (intent: Intent) => void;
@@ -96,7 +99,7 @@ function choiceForm(
   return form;
 }
 
-export function createView({ step, status, texts, chapter, onIntent }: ViewOptions) {
+export function createView({ step, status, controls, texts, chapter, onIntent }: ViewOptions) {
   const { ui } = texts;
   let shown: SceneState['step'] | null = null;
   let healths = new Map<string, HTMLElement>();
@@ -238,6 +241,34 @@ export function createView({ step, status, texts, chapter, onIntent }: ViewOptio
     ];
   }
 
+  /** "Start over" asks first, in a native modal dialog whose safe answer comes first. */
+  function startOver() {
+    const dialog = element('dialog');
+    const heading = element('h2', ui.startOverHeading);
+    const form = element('form');
+    const confirm = element('button', ui.startOverConfirm, 'primary');
+
+    heading.id = 'start-over-heading';
+    dialog.setAttribute('aria-labelledby', heading.id);
+    form.method = 'dialog';
+    confirm.value = 'confirm';
+    form.append(element('button', ui.startOverCancel), confirm);
+    dialog.append(heading, element('p', ui.startOverWarning), form);
+    // Escape and the first button close the dialog without a value.
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue === 'confirm') {
+        onIntent({ type: 'start-over' });
+      }
+    });
+
+    const open = button(ui.startOver, () => {
+      dialog.returnValue = '';
+      dialog.showModal();
+    });
+
+    controls.replaceChildren(open, dialog);
+  }
+
   function build(state: SceneState, snapshot: CombatSnapshot) {
     switch (state.step) {
       case 'intro': {
@@ -301,8 +332,11 @@ export function createView({ step, status, texts, chapter, onIntent }: ViewOptio
       : '';
   }
 
+  startOver();
+
   return {
-    render(state: SceneState, snapshot: CombatSnapshot) {
+    /** `notice` is said in the live region while the scene itself has nothing to say. */
+    render(state: SceneState, snapshot: CombatSnapshot, notice = '') {
       const changed = state.step !== shown;
 
       if (changed) {
@@ -310,6 +344,7 @@ export function createView({ step, status, texts, chapter, onIntent }: ViewOptio
 
         step.dataset['step'] = state.step;
         step.replaceChildren(heading, ...rest);
+        controls.hidden = state.step === 'intro';
 
         // Moving focus to the new heading keeps keyboard and screen reader users in place.
         // The first render leaves focus alone so the page loads like any other document.
@@ -325,7 +360,7 @@ export function createView({ step, status, texts, chapter, onIntent }: ViewOptio
         updateCombat(snapshot);
       }
 
-      const text = statusText(state, snapshot);
+      const text = statusText(state, snapshot) || notice;
 
       if (status.textContent !== text) {
         status.textContent = text;
