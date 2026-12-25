@@ -343,6 +343,20 @@ describe('loadout in a save', () => {
     ['a member listed twice', [loadout[1], loadout[1]]],
     ['a repeated skill', [{ memberId: 'elf', skillIds: ['mend', 'mend'], equipmentIds: [] }]],
     ['a member with a missing field', [{ memberId: 'elf', skillIds: [] }]],
+    [
+      'a skill taken by two members',
+      [
+        { memberId: 'traveller', skillIds: ['mend'], equipmentIds: [] },
+        { memberId: 'elf', skillIds: ['mend'], equipmentIds: [] },
+      ],
+    ],
+    [
+      'an item taken by two members',
+      [
+        { memberId: 'traveller', skillIds: [], equipmentIds: ['charm'] },
+        { memberId: 'elf', skillIds: [], equipmentIds: ['charm'] },
+      ],
+    ],
     ['a member with an extra field', [{ ...loadout[1], name: 'someone' }]],
   ])('rejects a journey with %s as corrupt', (_name, value) => {
     expect(decodeFields(withLoadout(value))).toEqual({ ok: false, reason: 'corrupt' });

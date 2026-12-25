@@ -71,6 +71,13 @@ describe('start', () => {
     ['one that is not a list', { 'member-a': [] }],
     ['a member over the limit', [{ memberId: 'member-a', skillIds: ['a', 'b', 'c'], equipmentIds: [] }]],
     ['a member with an extra field', [{ memberId: 'member-a', skillIds: [], equipmentIds: [], name: 'someone' }]],
+    [
+      'one skill given to two members',
+      [
+        { memberId: 'member-a', skillIds: ['a'], equipmentIds: [] },
+        { memberId: 'member-b', skillIds: ['a'], equipmentIds: [] },
+      ],
+    ],
   ])('rejects a loadout that is %s', (_name, loadout) => {
     expect(() => start({ ...choice, loadout: loadout as [] }, 7, START, config)).toThrow('Invalid loadout');
   });
@@ -280,6 +287,21 @@ describe('a malformed record', () => {
     ['no loadout', withoutLoadout, 'Invalid loadout'],
     ['a text loadout', { ...journey(), loadout: '[]' }, 'Invalid loadout'],
     ['a loadout that lists a member twice', journey({ loadout: [taken, taken] }), 'Invalid loadout'],
+    [
+      'a loadout that gives one skill to two members',
+      journey({ loadout: [taken, { ...taken, memberId: 'member-b' }] }),
+      'Invalid loadout',
+    ],
+    [
+      'a loadout that gives one item to two members',
+      journey({
+        loadout: [
+          { memberId: 'member-a', skillIds: [], equipmentIds: ['b'] },
+          { memberId: 'member-b', skillIds: [], equipmentIds: ['b'] },
+        ],
+      }),
+      'Invalid loadout',
+    ],
     ['a loadout with a repeated skill', journey({ loadout: [{ ...taken, skillIds: ['a', 'a'] }] }), 'Invalid loadout'],
     ['a fractional seed', journey({ seed: 1.5 }), 'Invalid seed'],
     ['a negative seed', journey({ seed: -1 }), 'Invalid seed'],

@@ -80,8 +80,9 @@ const languages = [
       loadout: ['Escudo', 'Amuleto', 'Guardia firme', 'Curar', 'Golpe fuerte'],
       carriers: ['Nadie', 'El Elfo', 'El Viajero', 'Nadie', 'Nadie'],
       loadoutHeading: 'Lo que llevaste',
-      guardEffect: 'Guardia firme: El Viajero la usó 3×. Golpes recibidos con guardia: 2, con 2 de daño en total.',
-      charmEffect: 'Amuleto: El Elfo no llegó a necesitarlo.',
+      guardEffect:
+        'Guardia firme: El Viajero usó esta habilidad 3×. Golpes recibidos con guardia: 2, con 2 de daño en total.',
+      charmEffect: 'Amuleto: El Elfo no llegó a necesitar este objeto.',
       verdict: 'El grupo habría ganado esta expedición también sin nada de esto.',
     },
   },

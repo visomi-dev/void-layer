@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { equipment, firstScene, skills, startingParty } from '../content/first-scene';
-import { texts } from '../content/texts';
+import { fill, texts } from '../content/texts';
 import { simulateExpedition } from '../expedition';
 import type { PartyLoadout } from '../expedition';
 import type { Locale } from '../messages';
@@ -162,7 +162,7 @@ describe('loadout on the result step', () => {
     [
       'es',
       [
-        'Guardia firme: El Viajero la usó 3×. Golpes recibidos con guardia: 2, con 2 de daño en total.',
+        'Guardia firme: El Viajero usó esta habilidad 3×. Golpes recibidos con guardia: 2, con 2 de daño en total.',
         'Amuleto: dejó a El Elfo en pie con 1 de salud tras un golpe que habría sido el último.',
       ],
       'Sin nada de esto, la misma expedición se habría perdido.',
@@ -188,8 +188,8 @@ describe('loadout on the result step', () => {
     [
       'es',
       [
-        'Guardia firme: El Viajero la usó 3×. Golpes recibidos con guardia: 2, con 2 de daño en total.',
-        'Amuleto: El Elfo no llegó a necesitarlo.',
+        'Guardia firme: El Viajero usó esta habilidad 3×. Golpes recibidos con guardia: 2, con 2 de daño en total.',
+        'Amuleto: El Elfo no llegó a necesitar este objeto.',
       ],
       [texts.es.reasons['preparation-held'], 'El grupo habría ganado esta expedición también sin nada de esto.'],
     ],
@@ -210,4 +210,97 @@ describe('loadout on the result step', () => {
       texts.en.ui.nothingGained,
     ]);
   });
+});
+
+describe('combat step', () => {
+  const taken: PartyLoadout = [
+    { memberId: 'traveller', skillIds: ['steady-guard', 'heavy-strike'], equipmentIds: [] },
+    { memberId: 'elf', skillIds: ['mend'], equipmentIds: ['charm'] },
+  ];
+
+  /** The action line after each turn of the unprepared risky route with seed 2, and the events of that turn. */
+  function turns(locale: Locale, carried: PartyLoadout) {
+    document.body.innerHTML = '<p id="status"></p><section id="step"></section><footer id="controls" hidden></footer>';
+
+    const [status, step, controls] = ['status', 'step', 'controls'].map((id) =>
+      document.querySelector<HTMLElement>(`#${id}`)!,
+    );
+    const view = createView({
+      step,
+      status,
+      controls,
+      texts: texts[locale],
+      chapter: firstScene,
+      cast,
+      onIntent: () => undefined,
+    });
+    const away = [
+      ...toPreparation,
+      { type: 'depart', preparationId: null, loadout: carried, seed: 2, now: 1000 } as const,
+    ].reduce(reduce, initialState);
+    const result = simulateExpedition(expeditionOf(cast, away.journey!));
+    let state = reduce(away, { type: 'receive', now: 1000 + away.journey!.durationMs, result });
+    const lines: { readonly types: string; readonly text: string; readonly health: string }[] = [];
+
+    while (state.step === 'combat') {
+      const snapshot = combatSnapshot(cast, state);
+
+      view.render(state, snapshot, null);
+      lines.push({
+        types: snapshot.lastAction.map(({ type }) => type).join('+'),
+        text: step.querySelector('.action')!.textContent,
+        health: [...step.querySelectorAll('.standings li')].map((item) => item.textContent).join('; '),
+      });
+      state = reduce(state, { type: 'advance' });
+    }
+
+    return lines;
+  }
+
+  function first(lines: ReturnType<typeof turns>, types: string) {
+    return lines.find((line) => line.types === types);
+  }
+
+  it('tells a plain fight exactly as before: one attack on each turn', () => {
+    const lines = turns('en', []);
+
+    expect(new Set(lines.map(({ types }) => types))).toEqual(new Set(['', 'attack']));
+    expect(
+      lines.filter(({ types }) => types === 'attack').every(({ text }) => / strikes .+ for \d+\.$/.test(text)),
+    ).toBe(true);
+    // Only the start of an encounter has nothing to tell.
+    expect(lines.filter(({ types }) => types === '').every(({ text }) => text === '')).toBe(true);
+  });
+
+  it.each<[Locale, RegExp, RegExp, RegExp, RegExp]>([
+    [
+      'en',
+      /^The Traveller uses Steady guard on (The Traveller|The Elf)\.$/,
+      /^The Elf uses Mend on (The Traveller|The Elf)\. (The Traveller|The Elf) recovers \d+ health\.$/,
+      /^The Traveller uses Heavy strike on .+\. The Traveller strikes .+ for \d+\.$/,
+      /^.+ strikes? The Elf.* for \d+\. Charm leaves The Elf at 1 health\.$/,
+    ],
+    [
+      'es',
+      /^El Viajero usa Guardia firme sobre (El Viajero|El Elfo)\.$/,
+      /^El Elfo usa Curar sobre (El Viajero|El Elfo)\. (El Viajero|El Elfo) recupera \d+ de salud\.$/,
+      /^El Viajero usa Golpe fuerte sobre .+\. El Viajero golpea .+ y le quita \d+\.$/,
+      /^.+ golpea .*a El Elfo y le quita \d+\. Amuleto deja a El Elfo con 1 de salud\.$/,
+    ],
+  ])(
+    'tells in %s the skill used and what it did, and the ward with the hit it answers',
+    (locale, guard, heal, strike, ward) => {
+      const lines = turns(locale, taken);
+
+      // A guard causes no attack: its turn shows the guard, not the attack of the turn before.
+      expect(first(lines, 'skill-used')?.text).toMatch(guard);
+      expect(first(lines, 'skill-used+healed')?.text).toMatch(heal);
+      expect(first(lines, 'skill-used+attack')?.text).toMatch(strike);
+      expect(first(lines, 'attack+warded')?.text).toMatch(ward);
+      // The health beside the warded hit agrees with it.
+      expect(first(lines, 'attack+warded')?.health).toContain(
+        `${texts[locale].combatants['elf']}${fill(texts[locale].ui.health, { health: 1, max: 20 })}`,
+      );
+    },
+  );
 });

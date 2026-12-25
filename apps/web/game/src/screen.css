@@ -177,6 +177,11 @@ select {
   font: inherit;
 }
 
+/* Over the limit of what a member may take: stays marked after the browser's message is gone. */
+select:invalid {
+  border: 2px solid #ff9e9e;
+}
+
 .effects {
   display: grid;
   gap: 0.25rem;

@@ -11,7 +11,10 @@ export type MemberLoadout = {
   readonly equipmentIds: readonly string[];
 };
 
-/** At most one entry for each member. A member with no entry takes nothing. */
+/**
+ * At most one entry for each member; a member with no entry takes nothing. There is one of each
+ * skill and item, so none is taken by two members.
+ */
 export type PartyLoadout = readonly MemberLoadout[];
 
 const memberKeys = ['memberId', 'skillIds', 'equipmentIds'];
@@ -20,8 +23,12 @@ function isId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
+function isUnique(ids: readonly string[]): boolean {
+  return new Set(ids).size === ids.length;
+}
+
 function isIds(value: unknown, limit: number): value is readonly string[] {
-  return Array.isArray(value) && value.length <= limit && value.every(isId) && new Set(value).size === value.length;
+  return Array.isArray(value) && value.length <= limit && value.every(isId) && isUnique(value);
 }
 
 function isMemberLoadout(value: unknown): value is MemberLoadout {
@@ -41,14 +48,16 @@ function isMemberLoadout(value: unknown): value is MemberLoadout {
 
 /**
  * Whether a value, such as one read back from storage, is a well-formed loadout within the
- * limits of the simulation, with no field added. Whether its ids exist is for the caller that
+ * limits of the simulation, with no field added and nothing taken twice. Whether its ids exist is for the caller that
  * knows the content.
  */
 export function isPartyLoadout(value: unknown): value is PartyLoadout {
   return (
     Array.isArray(value) &&
     value.every(isMemberLoadout) &&
-    new Set(value.map(({ memberId }) => memberId)).size === value.length
+    isUnique(value.map(({ memberId }) => memberId)) &&
+    isUnique(value.flatMap(({ skillIds }) => skillIds)) &&
+    isUnique(value.flatMap(({ equipmentIds }) => equipmentIds))
   );
 }
 

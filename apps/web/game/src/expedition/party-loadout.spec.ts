@@ -58,9 +58,20 @@ describe('party loadout', () => {
     ['skills over the limit', [{ ...member, skillIds: ['skill-a', 'skill-b', 'skill-c'] }]],
     ['items over the limit', [{ ...member, equipmentIds: ['item-a', 'item-b', 'item-c'] }]],
     ['an extra field', [{ ...member, name: 'someone' }]],
-    ['a member listed twice', [member, { ...member, skillIds: [] }]],
+    ['a member listed twice', [member, { memberId: 'member-a', skillIds: [], equipmentIds: [] }]],
+    ['a skill taken by two members', [member, { memberId: 'member-b', skillIds: ['skill-a'], equipmentIds: [] }]],
+    ['an item taken by two members', [member, { memberId: 'member-b', skillIds: [], equipmentIds: ['item-a'] }]],
   ])('refuses %s', (_name, value) => {
     expect(isPartyLoadout(value)).toBe(false);
+  });
+
+  it('lets a skill and an item share an id, and two members take different ones', () => {
+    expect(
+      isPartyLoadout([
+        { memberId: 'member-a', skillIds: ['shared'], equipmentIds: ['item-a'] },
+        { memberId: 'member-b', skillIds: ['skill-b'], equipmentIds: ['shared'] },
+      ]),
+    ).toBe(true);
   });
 
   it('gives each listed member what it took and leaves the others as they are', () => {

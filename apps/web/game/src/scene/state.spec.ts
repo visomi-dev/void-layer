@@ -386,6 +386,7 @@ describe('combat snapshot', () => {
       ambush: false,
       ended: null,
       lastAttack: null,
+      lastAction: [],
       standings: [{ id: 'hero', figureId: 'traveller', side: 'party', health: 20, maxHealth: 20 }],
     });
   });
@@ -440,6 +441,45 @@ describe('combat snapshot', () => {
         { id: 'owl', health: 8 },
       ],
     });
+  });
+
+  it('holds the last turn played: the attack alone, until the next one replaces it', () => {
+    const [, ratHits, heroHits, , ended, started, lastHit] = victory.events;
+
+    expect(at(1).lastAction).toEqual([]);
+    expect(at(2).lastAction).toEqual([ratHits]);
+    // The defeat that the attack causes is told by the health, not as an action of its own.
+    expect(at(4).lastAction).toEqual([heroHits]);
+    // The end of the encounter is no turn, so the last one still stands beside it.
+    expect(victory.events[4]).toBe(ended);
+    expect(at(5).lastAction).toEqual([heroHits]);
+    // Nobody has acted yet in the next encounter.
+    expect(victory.events[5]).toBe(started);
+    expect(at(6).lastAction).toEqual([]);
+    expect(at(7).lastAction).toEqual([lastHit]);
+  });
+
+  it('holds a skill with what it causes, a ward with the hit it answers, and a guard alone', () => {
+    const events: ExpeditionResult['events'] = [
+      { type: 'encounter-started', tick: 0, encounterId: 'rats', ambush: false, roster: roster(25, ['rat', 6]) },
+      { type: 'attack', tick: 1, actorId: 'rat', targetId: 'hero', damage: 30, critical: false, targetHealth: 1 },
+      { type: 'warded', tick: 1, targetId: 'hero', equipmentId: 'plate' },
+      { type: 'skill-used', tick: 2, actorId: 'hero', skillId: 'rest', targetId: 'hero' },
+      { type: 'healed', tick: 2, targetId: 'hero', amount: 6, targetHealth: 7 },
+      { type: 'skill-used', tick: 3, actorId: 'rat', skillId: 'brace', targetId: 'rat' },
+      { type: 'skill-used', tick: 4, actorId: 'hero', skillId: 'cleave', targetId: 'rat' },
+      { type: 'attack', tick: 4, actorId: 'hero', targetId: 'rat', damage: 1, critical: false, targetHealth: 5 },
+    ];
+    const state = { ...play(depart), result: { ...victory, events } };
+    const after = (played: number) => combatSnapshot(cast, { ...state, played });
+
+    expect(after(3)).toMatchObject({ lastAction: events.slice(1, 3), lastAttack: events[1] });
+    expect(after(3).standings[0]).toMatchObject({ id: 'hero', health: 1 });
+    expect(after(5)).toMatchObject({ lastAction: events.slice(3, 5), lastAttack: events[1] });
+    expect(after(5).standings[0]).toMatchObject({ id: 'hero', health: 7 });
+    // A guard causes nothing on its tick: the turn is the skill alone, not the attack before it.
+    expect(after(6).lastAction).toEqual([events[5]]);
+    expect(after(8)).toMatchObject({ lastAction: events.slice(6, 8), lastAttack: events[7] });
   });
 
   it('tells whether the rendered combatants are still the current ones', () => {

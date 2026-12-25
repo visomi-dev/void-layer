@@ -166,6 +166,9 @@ export function reduce(state: SceneState, action: SceneAction): SceneState {
 
 type AttackEvent = Extract<CombatEvent, { type: 'attack' }>;
 
+/** What a combatant does on its turn, and what follows from it on the same tick. */
+export type ActionEvent = Extract<CombatEvent, { type: 'attack' | 'healed' | 'skill-used' | 'warded' }>;
+
 /** The attack among the events that `after` played back beyond `before`, if there is one. */
 export function attackPlayed(before: SceneState, after: SceneState): AttackEvent | null {
   const from = before.result === after.result ? before.played : 0;
@@ -191,6 +194,12 @@ export type CombatSnapshot = {
   /** The party first, then the enemies of the current encounter. */
   readonly standings: readonly Standing[];
   readonly lastAttack: AttackEvent | null;
+  /**
+   * Every event of the last turn played in the current encounter, in order: a skill with the
+   * attack or the healing it causes, an attack with the ward that answers it, or one of them
+   * alone. Empty until someone acts.
+   */
+  readonly lastAction: readonly ActionEvent[];
 };
 
 /** Whether the rendered combatants are exactly these standings, in the same order. */
@@ -217,22 +226,44 @@ function standing(combatant: Combatant, side: Standing['side'], roster: Encounte
   return { id: combatant.id, figureId: combatant.figureId, side, health: maxHealth, maxHealth };
 }
 
+const actionTypes: readonly string[] = ['attack', 'healed', 'skill-used', 'warded'] satisfies ActionEvent['type'][];
+
+function isAction(event: CombatEvent): event is ActionEvent {
+  return actionTypes.includes(event.type);
+}
+
+/** Before the first encounter, and at the start of each one: nobody has acted yet. */
+const idle: Omit<CombatSnapshot, 'standings'> = {
+  encounterId: null,
+  ambush: false,
+  ended: null,
+  lastAttack: null,
+  lastAction: [],
+};
+
 export function combatSnapshot(cast: Cast, state: SceneState): CombatSnapshot {
   // Outside the combat the party is shown as it would set out: unprepared and unharmed.
   // In the combat it has, from before the first event is played, the health it sets out with.
   const first = state.result?.events.find((event): event is EncounterStarted => event.type === 'encounter-started');
   let party = cast.party.map((member) => standing(member, 'party', first?.roster));
   let enemies: Standing[] = [];
-  let snapshot: Omit<CombatSnapshot, 'standings'> = { encounterId: null, ambush: false, ended: null, lastAttack: null };
+  let snapshot = idle;
   const setHealth = (event: { readonly targetId: string; readonly targetHealth: number }) => (target: Standing) =>
     target.id === event.targetId ? { ...target, health: event.targetHealth } : target;
 
   for (const event of state.result?.events.slice(0, state.played) ?? []) {
+    if (isAction(event)) {
+      // One turn is one tick, so an event on another tick starts the next turn.
+      const sameTurn = snapshot.lastAction[0]?.tick === event.tick;
+
+      snapshot = { ...snapshot, lastAction: sameTurn ? [...snapshot.lastAction, event] : [event] };
+    }
+
     if (event.type === 'encounter-started') {
       const encounter = cast.chapter.encounters.find(({ id }) => id === event.encounterId);
 
       enemies = (encounter?.enemies ?? []).map((enemy) => standing(enemy, 'enemy', event.roster));
-      snapshot = { encounterId: event.encounterId, ambush: event.ambush, ended: null, lastAttack: null };
+      snapshot = { ...idle, encounterId: event.encounterId, ambush: event.ambush };
     } else if (event.type === 'attack') {
       party = party.map(setHealth(event));
       enemies = enemies.map(setHealth(event));

@@ -11,7 +11,7 @@ import { formatRemaining } from './countdown';
 import { explainLoadout } from './explanation';
 import type { LoadoutEffect } from './explanation';
 import { sameRoster } from './state';
-import type { Cast, CombatSnapshot, SceneState, Standing } from './state';
+import type { ActionEvent, Cast, CombatSnapshot, SceneState, Standing } from './state';
 
 /** What the player asked for. The caller turns an intent into a state action. */
 export type Intent =
@@ -502,9 +502,31 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     return snapshot.ambush ? `${encounter} ${ui.ambush}` : encounter;
   }
 
-  function updateCombat(snapshot: CombatSnapshot) {
-    const hit = snapshot.lastAttack;
+  /** One sentence for each event of a turn. */
+  function actionText(event: ActionEvent) {
+    const target = texts.combatants[event.targetId];
 
+    switch (event.type) {
+      case 'attack': {
+        const actor = texts.combatants[event.actorId];
+
+        return fill(event.critical ? ui.criticalAttack : ui.attack, { actor, target, damage: event.damage });
+      }
+      case 'skill-used': {
+        const actor = texts.combatants[event.actorId];
+
+        return fill(ui.skillUsed, { actor, skill: texts.skills[event.skillId].name, target });
+      }
+      case 'healed': {
+        return fill(ui.healed, { target, amount: event.amount });
+      }
+      case 'warded': {
+        return fill(ui.warded, { item: texts.equipment[event.equipmentId].name, target });
+      }
+    }
+  }
+
+  function updateCombat(snapshot: CombatSnapshot) {
     // A new encounter changes the enemies, so the lists are rebuilt around the same controls.
     if (!sameRoster([...healths.keys()], snapshot.standings)) {
       const lists = step.querySelectorAll('.standings');
@@ -518,13 +540,9 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       healths.get(target.id)!.textContent = healthText(target);
     }
 
-    action!.textContent = hit
-      ? fill(hit.critical ? ui.criticalAttack : ui.attack, {
-          actor: texts.combatants[hit.actorId],
-          target: texts.combatants[hit.targetId],
-          damage: hit.damage,
-        })
-      : '';
+    // The whole last turn, so that the line never tells less than the health beside it: a
+    // guard or a heal replaces the attack before it, and a ward follows the hit it answers.
+    action!.textContent = snapshot.lastAction.map(actionText).join(' ');
   }
 
   const startOverDialog = startOver();

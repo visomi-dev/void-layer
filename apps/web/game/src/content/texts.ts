@@ -80,6 +80,9 @@ export type UiKey =
   | 'encounterLost'
   | 'attack'
   | 'criticalAttack'
+  | 'skillUsed'
+  | 'healed'
+  | 'warded'
   | 'victory'
   | 'defeat'
   | 'resultHeading'
@@ -166,6 +169,9 @@ const en: Texts = {
     encounterLost: 'The party falls back.',
     attack: '{actor} strikes {target} for {damage}.',
     criticalAttack: '{actor} strikes {target} hard, for {damage}.',
+    skillUsed: '{actor} uses {skill} on {target}.',
+    healed: '{target} recovers {amount} health.',
+    warded: '{item} leaves {target} at 1 health.',
     victory: 'The party returns with what it found.',
     defeat: 'The party is driven back down.',
     resultHeading: 'Aftermath',
@@ -339,18 +345,21 @@ const es: Texts = {
     encounterLost: 'El grupo retrocede.',
     attack: '{actor} golpea a {target} y le quita {damage}.',
     criticalAttack: '{actor} golpea con fuerza a {target} y le quita {damage}.',
+    skillUsed: '{actor} usa {skill} sobre {target}.',
+    healed: '{target} recupera {amount} de salud.',
+    warded: '{item} deja a {target} con 1 de salud.',
     victory: 'El grupo regresa con lo que encontró.',
     defeat: 'El grupo es empujado de vuelta abajo.',
     resultHeading: 'Lo que queda',
     loadoutHeading: 'Lo que llevaste',
-    effectStrike: '{skill}: {member} la usó {uses}× e hizo {damage} de daño en total.',
-    effectHeal: '{skill}: {member} la usó {uses}× y devolvió {amount} de salud en total.',
+    effectStrike: '{skill}: {member} usó esta habilidad {uses}× e hizo {damage} de daño en total.',
+    effectHeal: '{skill}: {member} usó esta habilidad {uses}× y devolvió {amount} de salud en total.',
     effectGuard:
-      '{skill}: {member} la usó {uses}×. Golpes recibidos con guardia: {hits}, con {damage} de daño en total.',
-    effectSkillUnused: '{skill}: {member} no llegó a usarla.',
+      '{skill}: {member} usó esta habilidad {uses}×. Golpes recibidos con guardia: {hits}, con {damage} de daño en total.',
+    effectSkillUnused: '{skill}: {member} no llegó a usar esta habilidad.',
     effectWarded: '{item}: dejó a {member} en pie con 1 de salud tras un golpe que habría sido el último.',
-    effectWardUnused: '{item}: {member} no llegó a necesitarlo.',
-    effectCarried: '{item}: {member} lo llevó durante toda la expedición.',
+    effectWardUnused: '{item}: {member} no llegó a necesitar este objeto.',
+    effectCarried: '{item}: {member} llevó este objeto durante toda la expedición.',
     loadoutDecisive: 'Sin nada de esto, la misma expedición se habría perdido.',
     loadoutSpare: 'El grupo habría ganado esta expedición también sin nada de esto.',
     loadoutNotEnough: 'Sin nada de esto, el grupo habría sido rechazado igual.',

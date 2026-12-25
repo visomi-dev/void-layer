@@ -9,7 +9,11 @@ import type { Journey } from '../expedition/journey';
 import { expeditionOf } from './state';
 import type { Cast } from './state';
 
-/** One line of the explanation. The numbers are totals over the whole expedition. */
+/**
+ * One line of the explanation. The numbers are totals over the whole expedition. Damage is
+ * counted as struck, as the combat tells each hit: the last hit on an enemy may be worth more
+ * than the health it had left.
+ */
 export type LoadoutEffect =
   | {
       readonly kind: 'strike';
