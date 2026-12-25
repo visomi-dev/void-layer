@@ -2,13 +2,19 @@
 // once. Pure: the caller passes the current time in, and nothing here reads a clock.
 //
 // A journey stores what decides its outcome (the choices and the seed), not the outcome:
-// `simulateExpedition` computes it again from the record alone, however long the game was closed.
+// `simulateExpedition` computes it again from the record plus the same simulation inputs
+// (content, party and catalogs), however long the game was closed.
 //
-// Clock rules. The time comes from the device, so the device can lie:
-// - A clock moved back, even before `startedAt`, never completes a journey; the progress is
-//   clamped to zero and the wait gets longer.
+// Clock rules. The time comes from the device and is used as supplied; nothing here detects
+// a clock that was changed:
+// - Before `startedAt` the progress is clamped to zero, so a journey is never done before
+//   it set out.
 // - A clock moved forward completes it early. This is accepted while the save lives only on
 //   the device; an authoritative time needs a server and is a later step.
+//
+// Range. Times are non-negative safe integers and a duration is a positive safe integer whose
+// end (`startedAt + durationMs`) is also a safe integer, so every subtraction and comparison
+// here is exact. Anything outside is rejected instead of being rounded into an early return.
 
 export type JourneyConfig = {
   readonly durationMs: number;
@@ -52,29 +58,85 @@ export type Claim = {
   readonly resolved: boolean;
 };
 
-function assertTime(time: number): void {
-  if (!Number.isFinite(time)) {
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function assertTime(time: unknown): asserts time is number {
+  if (!Number.isSafeInteger(time) || (time as number) < 0) {
     throw new TypeError('Invalid time');
   }
 }
 
-function assertDuration(durationMs: number): void {
-  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+/** A journey that sets out at `startedAt` must also end within the safe range. */
+function assertDuration(durationMs: unknown, startedAt: number): asserts durationMs is number {
+  if (
+    !Number.isSafeInteger(durationMs) ||
+    (durationMs as number) <= 0 ||
+    !Number.isSafeInteger(startedAt + (durationMs as number))
+  ) {
     throw new RangeError('Invalid duration');
   }
 }
 
-function assertJourney({ startedAt, durationMs, claimedAt }: Journey): void {
-  assertTime(startedAt);
-  assertDuration(durationMs);
+function assertJourney(value: unknown): asserts value is Journey {
+  if (typeof value !== 'object' || value === null) {
+    throw new TypeError('Invalid journey');
+  }
 
-  if (claimedAt !== null) {
-    assertTime(claimedAt);
+  const { routeId, preparationId, seed, startedAt, durationMs, claimedAt } = value as Record<string, unknown>;
+
+  if (!isId(routeId)) {
+    throw new TypeError('Invalid route');
+  }
+
+  if (preparationId !== null && !isId(preparationId)) {
+    throw new TypeError('Invalid preparation');
+  }
+
+  if (!Number.isInteger(seed) || (seed as number) < 0 || (seed as number) > 0xff_ff_ff_ff) {
+    throw new RangeError('Invalid seed');
+  }
+
+  assertTime(startedAt);
+  assertDuration(durationMs, startedAt);
+
+  if (claimedAt === null) {
+    return;
+  }
+
+  assertTime(claimedAt);
+
+  if (claimedAt < startedAt + durationMs) {
+    throw new RangeError('Claimed before the return');
+  }
+}
+
+/**
+ * Whether a value, such as one read back from storage, is a complete and consistent journey.
+ * `progress`, `claim` and `canStart` throw on anything this refuses.
+ */
+export function isJourney(value: unknown): value is Journey {
+  try {
+    assertJourney(value);
+
+    return true;
+  } catch {
+    return false;
   }
 }
 
 /** Whether another journey may set out. One that is back but not claimed still holds its place. */
 export function canStart(journeys: readonly Journey[], config: JourneyConfig = journeyConfig): boolean {
+  if (!Number.isInteger(config.maxConcurrent) || config.maxConcurrent < 0) {
+    throw new RangeError('Invalid limit');
+  }
+
+  // A malformed record must not be mistaken for a claimed one and free a place.
+  for (const journey of journeys) {
+    assertJourney(journey);
+  }
+
   return journeys.filter(({ claimedAt }) => claimedAt === null).length < config.maxConcurrent;
 }
 
@@ -84,14 +146,7 @@ export function start(
   now: number,
   config: JourneyConfig = journeyConfig,
 ): Journey {
-  assertTime(now);
-  assertDuration(config.durationMs);
-
-  if (!Number.isInteger(seed) || seed < 0 || seed > 0xff_ff_ff_ff) {
-    throw new RangeError('Invalid seed');
-  }
-
-  return {
+  const journey = {
     routeId: choice.routeId,
     preparationId: choice.preparationId,
     seed,
@@ -99,6 +154,10 @@ export function start(
     durationMs: config.durationMs,
     claimedAt: null,
   };
+
+  assertJourney(journey);
+
+  return journey;
 }
 
 export function progress(journey: Journey, now: number): JourneyProgress {
@@ -115,8 +174,15 @@ export function progress(journey: Journey, now: number): JourneyProgress {
 }
 
 /**
- * Resolves the journey if it is back and nobody claimed it before. Otherwise the journey is
- * returned as it came, so claiming early or twice changes nothing and yields nothing.
+ * Resolves the journey if it is back and its record is not claimed yet. Otherwise the journey
+ * is returned as it came, so claiming early, or claiming a claimed record, changes nothing and
+ * yields nothing.
+ *
+ * This is a pure function and remembers nothing, so "exactly once" is the caller's to keep:
+ * - Pass the latest stored journey. The same unclaimed snapshot resolves on every call.
+ * - Persist the returned record and use it from then on; only that record refuses to resolve.
+ * - Commit the claimed record and the reward it pays in the same save, so neither can be
+ *   stored without the other.
  */
 export function claim(journey: Journey, now: number): Claim {
   const { done } = progress(journey, now);
