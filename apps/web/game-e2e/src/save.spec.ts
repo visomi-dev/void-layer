@@ -93,6 +93,20 @@ async function receiveAfterTheWait(page: Page, text: Text) {
   await page.getByRole('button', { name: text.receive }).click();
 }
 
+/** The result of the risky route won by the guard on the Traveller and the charm on the Elf. */
+async function expectLoadoutVictory(page: Page, text: Text) {
+  await expect(page.getByRole('status')).toHaveText(text.victory);
+
+  await expect(page.getByRole('list', { name: 'What you took' }).getByRole('listitem')).toHaveText([
+    'Steady guard: The Traveller used it 3×. Guarded hits taken: 2, for 2 damage in total.',
+    'Charm: it left The Elf standing at 1 health after a hit that would have been the last.',
+  ]);
+
+  await expect(page.getByText('Without any of this, the same expedition would have been lost.')).toBeVisible();
+
+  await expect(page.getByText('The first toll')).toBeVisible();
+}
+
 test.use({ viewport: { width: 360, height: 640 } });
 
 for (const { locale, text } of languages) {
@@ -273,6 +287,80 @@ test.describe('closing the page', () => {
     await expect(page.getByRole('status')).toHaveText(text.victory);
 
     await expect(page.getByText('The first toll')).toBeVisible();
+  });
+
+  test('keeps the outcome of the chosen loadout across reloads', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+    const [{ text }] = languages;
+    const loadout = [
+      { memberId: 'traveller', skillIds: ['steady-guard'], equipmentIds: [] },
+      { memberId: 'elf', skillIds: [], equipmentIds: ['charm'] },
+    ];
+    const give = (name: string, member: string) =>
+      page.getByRole('combobox', { name, exact: true }).selectOption({ label: member });
+
+    await page.goto(sceneUrl);
+
+    await page.getByRole('button', { name: text.begin }).click();
+
+    await page.getByRole('radio', { name: 'The Bell Gallery', exact: true }).check();
+
+    await page.getByRole('button', { name: text.chooseRoute }).click();
+
+    // Seed 2 loses this route unprepared with nothing taken, so a victory here is the loadout's.
+    await page.getByRole('radio', { name: 'Leave as you are', exact: true }).check();
+
+    // A member takes two skills at most: with a third, the form names the problem and stays.
+    await give('Steady guard', 'The Traveller');
+
+    await give('Mend', 'The Traveller');
+
+    await give('Heavy strike', 'The Traveller');
+
+    await page.getByRole('button', { name: text.depart }).click();
+
+    await expect(heading(page, 'Prepare')).toBeVisible();
+
+    const refused = await page
+      .getByRole('combobox', { name: 'Mend', exact: true })
+      .evaluate((select: HTMLSelectElement) => select.validationMessage);
+
+    expect(refused).toBe('The Traveller can take at most 2 skills.');
+
+    await give('Mend', 'Nobody');
+
+    await give('Heavy strike', 'Nobody');
+
+    await give('Charm', 'The Elf');
+
+    await page.getByRole('button', { name: text.depart }).click();
+
+    await expect(heading(page, text.away)).toBeFocused();
+
+    // The journey records what was taken, so the page that reopens fights the same expedition.
+    const away = await savedGame(page);
+
+    expect(JSON.parse(away ?? '{}')).toMatchObject({ version: 3, step: 'away', journey: { loadout } });
+
+    await receiveAfterTheWait(page, text);
+
+    await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
+
+    await expectLoadoutVictory(page, text);
+
+    // The reopened page computes the same outcome from the saved journey and its loadout.
+    await page.reload();
+
+    await expect(heading(page, text.result)).toBeVisible();
+
+    await expectLoadoutVictory(page, text);
+
+    const claimed = await savedGame(page);
+
+    expect(JSON.parse(claimed ?? '{}')).toMatchObject({
+      step: 'result',
+      journey: { loadout },
+      clueIds: ['first-toll'],
+    });
   });
 
   test('waits out a journey across reloads and resolves it once', { tag: ['@game', '@gateway'] }, async ({ page }) => {

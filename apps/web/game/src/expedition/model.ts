@@ -14,6 +14,11 @@ export type Equipment = {
   readonly id: string;
   /** Added to the stats of whoever carries it. Every number is finite. */
   readonly bonus: Partial<CombatStats>;
+  /**
+   * Spent on the first hit that would defeat the carrier, which is left at 1 health instead.
+   * Once per expedition for each such item carried.
+   */
+  readonly ward?: boolean;
 };
 
 /** How a strike picks its target. Ties on health fall back to the id. */
@@ -149,6 +154,11 @@ export type CombatEvent =
       readonly amount: number;
       readonly targetHealth: number;
     }
+  /**
+   * Follows, on the same tick, the `attack` it answers. That attack keeps the damage of the blow
+   * as it was struck, and its `targetHealth` is the 1 that the ward left.
+   */
+  | { readonly type: 'warded'; readonly tick: number; readonly targetId: string; readonly equipmentId: string }
   | {
       readonly type: 'encounter-ended';
       readonly tick: number;

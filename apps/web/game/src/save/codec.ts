@@ -1,14 +1,14 @@
 // The saved game as text: a versioned envelope with the durable progress only. Pure: no
 // storage, DOM or clock. Stored text is never trusted; every field is checked on the way in.
 //
-// A journey is saved as its record: the choices, the seed and the times. While the party is
+// A journey is saved as its record: the choices, the loadout, the seed and the times. While the party is
 // away the record is unclaimed and the game reopens on the wait, however long it was closed.
 //
 // A combat in progress is not saved. Receiving the party claims the journey and decides the
 // expedition, so from that moment the game is saved as its outcome, with the claimed record
 // and the clue it earned in the same text, and reopens on the result step. A claimed record
-// is never resolved again. The events are not stored either: the seed and the choices
-// compute them again.
+// is never resolved again. The events are not stored either: the seed, the choices and the
+// loadout compute them again.
 //
 // The seed is drawn anew for every expedition. It identifies neither the person nor the device.
 
@@ -17,14 +17,14 @@ import { simulateExpedition } from '../expedition';
 import type { Chapter } from '../expedition';
 import { isJourney } from '../expedition/journey';
 import type { Journey } from '../expedition/journey';
-import { initialState, reduce } from '../scene/state';
+import { expeditionOf, initialState, reduce } from '../scene/state';
 import type { Cast, SceneState, Step } from '../scene/state';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 type SavedStep = Exclude<Step, 'combat'>;
 
-/** The exact shape of a version 2 save. */
+/** The exact shape of a version 3 save. */
 export type SaveEnvelope = {
   readonly version: typeof SAVE_VERSION;
   /** Revision of the content and simulation numbers the game was saved with. */
@@ -66,10 +66,15 @@ type Migrated =
 const migrations: Migrations = {
   // Version 1 had no journeys: its expeditions were decided on setting out, so none is under way.
   1: (fields) => ({ ...fields, journey: null }),
+  // Version 2 had no loadouts: its parties set out with nothing, so that is what its journey records.
+  2: (fields) => ({
+    ...fields,
+    journey: isFields(fields['journey']) ? { ...fields['journey'], loadout: [] } : fields['journey'],
+  }),
 };
 const savedSteps: readonly unknown[] = ['intro', 'routes', 'preparation', 'away', 'result'] satisfies SavedStep[];
 const requiredKeys = ['version', 'chapterId', 'step', 'routeId', 'preparationId', 'seed', 'journey', 'clueIds'];
-const journeyKeys = ['routeId', 'preparationId', 'seed', 'startedAt', 'durationMs', 'claimedAt'];
+const journeyKeys = ['routeId', 'preparationId', 'loadout', 'seed', 'startedAt', 'durationMs', 'claimedAt'];
 /** Saves written before the content revision existed lack it; they count as another revision. */
 const envelopeKeys = [...requiredKeys, 'contentRevision'];
 const corrupt = { ok: false, reason: 'corrupt' } as const;
@@ -160,12 +165,27 @@ function readEnvelope(fields: Fields): Envelope | null {
 }
 
 /** Every stored id must still exist in the chapter as it is today. */
-function isKnownContent(chapter: Chapter, { chapterId, routeId, preparationId, clueIds }: Envelope) {
+function isKnownContent(cast: Cast, { chapterId, routeId, preparationId, journey, clueIds }: Envelope) {
+  const { chapter } = cast;
+
   return (
     chapterId === chapter.id &&
     (routeId === null || chapter.routes.some(({ id }) => id === routeId)) &&
     (preparationId === null || chapter.preparations.some(({ id }) => id === preparationId)) &&
+    (journey === null || isKnownLoadout(cast, journey)) &&
     clueIds.every((clueId) => isKnownClue(chapter, clueId))
+  );
+}
+
+function hasAll(entries: readonly { readonly id: string }[], ids: readonly string[]) {
+  return ids.every((id) => entries.some((entry) => entry.id === id));
+}
+
+/** Every member, skill and item of the loadout must still exist; the simulation rejects the others. */
+function isKnownLoadout({ party, skills = [], equipment = [] }: Cast, { loadout }: Journey) {
+  return loadout.every(
+    ({ memberId, skillIds, equipmentIds }) =>
+      hasAll(party, [memberId]) && hasAll(skills, skillIds) && hasAll(equipment, equipmentIds),
   );
 }
 
@@ -193,14 +213,15 @@ function hasCoherentJourney({ step, journey }: Envelope) {
   return step === (journey.claimedAt === null ? 'away' : 'result');
 }
 
-/** The journey is the expedition of its step, so it tells the same choices and seed. */
+/** The journey is the expedition of its step, so it tells the same choices and seed. Only it holds the loadout. */
 function tellsSameExpedition({ routeId, preparationId, seed }: Envelope, journey: Journey) {
   return (
     journey.routeId === routeId && journey.preparationId === preparationId && (seed === null || journey.seed === seed)
   );
 }
 
-function restore({ chapter, party }: Cast, fields: Fields): Decoded {
+function restore(cast: Cast, fields: Fields): Decoded {
+  const { chapter } = cast;
   const envelope = readEnvelope(fields);
 
   if (!envelope || !hasCoherentStep(envelope) || !hasCoherentJourney(envelope)) {
@@ -209,7 +230,7 @@ function restore({ chapter, party }: Cast, fields: Fields): Decoded {
 
   const { contentRevision, chapterId, step, routeId, preparationId, seed, journey, clueIds } = envelope;
 
-  if (!isKnownContent(chapter, envelope)) {
+  if (!isKnownContent(cast, envelope)) {
     // Ids are expected to go when the content is revised. A save of this chapter from another
     // revision then reopens on the intro with the clues that still exist, rather than be lost.
     return contentRevision === CONTENT_REVISION || chapterId !== chapter.id
@@ -233,7 +254,9 @@ function restore({ chapter, party }: Cast, fields: Fields): Decoded {
     return { ok: true, state: { ...initialState, clueIds } };
   }
 
-  const result = simulateExpedition({ chapter, party, routeId, preparationId, seed });
+  // A result saved before journeys existed has none, and its party had taken nothing.
+  const loadout = journey?.loadout ?? [];
+  const result = simulateExpedition(expeditionOf(cast, { routeId, preparationId, loadout, seed }));
 
   // Playing the computed expedition to its end also grants its clue, as the first time.
   return { ok: true, state: reduce({ ...state, step: 'combat', seed, result }, { type: 'skip' }) };

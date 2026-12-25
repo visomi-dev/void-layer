@@ -393,3 +393,107 @@ describe('loadouts', () => {
     ).not.toThrow();
   });
 });
+
+function wardedAt({ events }: Pick<ExpeditionResult, 'events'>): number {
+  return events.findIndex((event) => event.type === 'warded');
+}
+
+describe('wards', () => {
+  const catalog: readonly Equipment[] = [
+    ...equipment,
+    { id: 'ward', bonus: {}, ward: true },
+    { id: 'ward-spare', bonus: {}, ward: true },
+  ];
+  // Alone against the heavy hitter of route F, the first ally always falls to its second hit at the latest.
+  const carrier = [{ ...allyOne, equipmentIds: ['ward'] }];
+
+  function runWarded(routeId: string, party: readonly Combatant[], seed: number): ExpeditionResult {
+    return simulateExpedition({ ...input(routeId, party, seed), equipment: catalog });
+  }
+
+  it('leaves the carrier at 1 health on the hit that would have defeated it', () => {
+    for (const seed of SEEDS) {
+      const plain = simulateExpedition(input('route-f', [allyOne], seed));
+      const warded = runWarded('route-f', carrier, seed);
+      const index = wardedAt(warded);
+      const blow = warded.events[index - 1];
+
+      expect(index).toBeGreaterThan(0);
+      // Up to that hit both fights are the same: a ward draws nothing from the random stream.
+      expect(warded.events.slice(0, index - 1)).toEqual(plain.events.slice(0, index - 1));
+      expect(plain.events[index - 1]).toMatchObject({ type: 'attack', targetId: 'ally-1', targetHealth: 0 });
+      expect(plain.events[index]).toEqual({ type: 'defeated', tick: blow.tick, combatantId: 'ally-1' });
+      // The hit keeps its damage; only what it leaves changes, and the ward says why on the same tick.
+      expect(blow).toEqual({ ...plain.events[index - 1], targetHealth: 1 });
+      expect(warded.events[index]).toEqual({
+        type: 'warded',
+        tick: blow.tick,
+        targetId: 'ally-1',
+        equipmentId: 'ward',
+      });
+    }
+  });
+
+  it('is spent once, so the next hit defeats the carrier', () => {
+    let fallen = 0;
+
+    for (const seed of SEEDS) {
+      const { events } = runWarded('route-f', carrier, seed);
+      const next = events
+        .slice(wardedAt({ events }) + 1)
+        .find((event) => event.type === 'attack' && event.targetId === 'ally-1');
+
+      expect(events.filter((event) => event.type === 'warded')).toHaveLength(1);
+
+      if (next) {
+        expect(next).toMatchObject({ targetHealth: 0 });
+        fallen += 1;
+      }
+    }
+
+    expect(fallen).toBeGreaterThan(SEEDS.length / 2);
+  });
+
+  it('spends one ward at a time when the carrier has two', () => {
+    const twice = [{ ...allyOne, equipmentIds: ['ward', 'ward-spare'] }];
+    const spent = SEEDS.map((seed) =>
+      runWarded('route-f', twice, seed).events.flatMap((event) => (event.type === 'warded' ? [event.equipmentId] : [])),
+    );
+
+    expect(spent.every((ids) => ids[0] === 'ward' && (ids.length === 1 || ids[1] === 'ward-spare'))).toBe(true);
+    expect(spent.every((ids) => ids.length <= 2)).toBe(true);
+    expect(spent.some((ids) => ids.length === 2)).toBe(true);
+  });
+
+  it('changes nothing while no hit would defeat the carrier', () => {
+    const party = [{ ...allyOne, equipmentIds: ['ward'] }, allyTwo];
+    const unspent = SEEDS.map((seed) => [runWarded('route-c', party, seed), seed] as const).filter(
+      ([result]) => wardedAt(result) === -1,
+    );
+
+    expect(unspent.length).toBeGreaterThan(0);
+
+    for (const [result, seed] of unspent) {
+      expect(result).toEqual(simulateExpedition(input('route-c', plainParty, seed)));
+    }
+  });
+
+  it('wins fights that the same party loses without it', () => {
+    const party = [allyOne, { ...allyTwo, equipmentIds: ['ward'] }];
+    const turned = SEEDS.filter(
+      (seed) =>
+        simulateExpedition(input('route-b', plainParty, seed)).outcome === 'defeat' &&
+        runWarded('route-b', party, seed).outcome === 'victory',
+    );
+
+    expect(turned.length).toBeGreaterThan(0);
+  });
+
+  it('rejects a ward that is not a flag', () => {
+    const item = { id: 'ward', bonus: {}, ward: 1 } as unknown as Equipment;
+
+    expect(() => simulateExpedition({ ...input('route-c', plainParty, 1), equipment: [item] })).toThrow(
+      'Invalid equipment',
+    );
+  });
+});

@@ -2,19 +2,22 @@
 // groups and buttons. The canvas is only the picture, so this view is playable on its own.
 
 import { fill } from '../content/texts';
-import type { Texts } from '../content/texts';
-import type { Chapter } from '../expedition';
+import type { Texts, UiKey } from '../content/texts';
+import { MAX_EQUIPMENT, MAX_SKILLS, assignLoadout, isPartyLoadout } from '../expedition';
+import type { Chapter, PartyLoadout } from '../expedition';
 import type { JourneyProgress } from '../expedition/journey';
 
 import { formatRemaining } from './countdown';
+import { explainLoadout } from './explanation';
+import type { LoadoutEffect } from './explanation';
 import { sameRoster } from './state';
-import type { CombatSnapshot, SceneState, Standing } from './state';
+import type { ActionEvent, Cast, CombatSnapshot, SceneState, Standing } from './state';
 
 /** What the player asked for. The caller turns an intent into a state action. */
 export type Intent =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
-  | { readonly type: 'depart'; readonly preparationId: string | null }
+  | { readonly type: 'depart'; readonly preparationId: string | null; readonly loadout: PartyLoadout }
   | { readonly type: 'receive' }
   | { readonly type: 'skip' }
   | { readonly type: 'return' }
@@ -29,6 +32,8 @@ export type ViewOptions = {
   readonly controls: HTMLElement;
   readonly texts: Texts;
   readonly chapter: Chapter;
+  /** The party and what it may take, for the loadout of the preparation step and its explanation. */
+  readonly cast: Cast;
   readonly onIntent: (intent: Intent) => void;
 };
 
@@ -40,6 +45,25 @@ type Choice = {
 };
 
 const NO_PREPARATION = '';
+const NOBODY = '';
+
+const effectKeys = {
+  strike: 'effectStrike',
+  heal: 'effectHeal',
+  guard: 'effectGuard',
+  'skill-unused': 'effectSkillUnused',
+  warded: 'effectWarded',
+  'ward-unused': 'effectWardUnused',
+  carried: 'effectCarried',
+} as const satisfies Record<LoadoutEffect['kind'], UiKey>;
+
+/** Keyed by the outcome with the loadout and then the outcome without it. */
+const verdictKeys = {
+  'victory-defeat': 'loadoutDecisive',
+  'victory-victory': 'loadoutSpare',
+  'defeat-defeat': 'loadoutNotEnough',
+  'defeat-victory': 'loadoutCostly',
+} as const satisfies Record<string, UiKey>;
 
 export function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', className = '') {
   const node = document.createElement(tag);
@@ -59,13 +83,16 @@ function button(label: string, onClick: () => void, className = '') {
   return node;
 }
 
-/** A native radio group with a submit button. Each radio is named by its title and described by its details. */
+/**
+ * A native radio group with a submit button, which is the last child of the form. Each radio
+ * is named by its title and described by its details.
+ */
 function choiceForm(
   name: string,
   legend: string,
   choices: readonly Choice[],
   submit: string,
-  onSubmit: (value: string) => void,
+  onSubmit: (value: string, data: FormData) => void,
 ) {
   const form = element('form');
   const group = element('fieldset');
@@ -95,14 +122,16 @@ function choiceForm(
 
   form.append(group, submitButton);
   form.addEventListener('submit', (event) => {
+    const data = new FormData(form);
+
     event.preventDefault();
-    onSubmit(String(new FormData(form).get(name) ?? ''));
+    onSubmit(String(data.get(name) ?? ''), data);
   });
 
   return form;
 }
 
-export function createView({ step, status, controls, texts, chapter, onIntent }: ViewOptions) {
+export function createView({ step, status, controls, texts, chapter, cast, onIntent }: ViewOptions) {
   const { ui } = texts;
   let shown: SceneState['step'] | null = null;
   let healths = new Map<string, HTMLElement>();
@@ -166,14 +195,86 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
       { value: NO_PREPARATION, name: ui.noPreparation, details: [ui.noPreparationDescription], checked: false },
     ];
 
+    const groups = [
+      assignments('equipment', ui.equipmentLegend, cast.equipment ?? [], texts.equipment),
+      assignments('skill', ui.skillsLegend, cast.skills ?? [], texts.skills),
+    ];
+    const selects = groups.flatMap((group) => [...group.querySelectorAll('select')]);
+    const chosen = (data: FormData) => assignLoadout(cast, (kind, id) => String(data.get(`${kind}-${id}`) ?? NOBODY));
+    const form = choiceForm('preparation', ui.preparationLegend, choices, ui.depart, (value, data) => {
+      const loadout = chosen(data);
+
+      // The form does not submit over the limit; this keeps a malformed loadout out all the same.
+      if (isPartyLoadout(loadout)) {
+        onIntent({ type: 'depart', preparationId: value === NO_PREPARATION ? null : value, loadout });
+      }
+    });
+
+    // The loadout belongs to the same form and the same departure, between the preparation and the button.
+    form.lastElementChild!.before(
+      element('p', fill(ui.loadoutHint, { skills: MAX_SKILLS, equipment: MAX_EQUIPMENT })),
+      ...groups,
+    );
+
+    // A member given more than it may take makes those choices invalid, so the browser names
+    // the problem on the control and holds the form back, as it does for any native constraint.
+    form.addEventListener('change', () => {
+      const loadout = chosen(new FormData(form));
+
+      for (const select of selects) {
+        const member = loadout.find(({ memberId }) => memberId === select.value);
+        const isSkill = select.name.startsWith('skill-');
+        const [taken, limit] = isSkill
+          ? [member?.skillIds.length ?? 0, MAX_SKILLS]
+          : [member?.equipmentIds.length ?? 0, MAX_EQUIPMENT];
+        const message = fill(isSkill ? ui.tooManySkills : ui.tooManyEquipment, {
+          member: texts.combatants[select.value],
+          max: limit,
+        });
+
+        select.setCustomValidity(taken > limit ? message : '');
+      }
+    });
+
     return [
       element('h2', ui.preparationHeading),
       element('p', `${texts.routes[state.routeId!].name}. ${ui.preparationHint}`),
-      choiceForm('preparation', ui.preparationLegend, choices, ui.depart, (value) =>
-        onIntent({ type: 'depart', preparationId: value === NO_PREPARATION ? null : value }),
-      ),
+      form,
       button(ui.back, () => onIntent({ type: 'return' })),
     ];
+  }
+
+  /** One native select for each skill or item: who takes it, with nobody first and preselected. */
+  function assignments(
+    kind: 'equipment' | 'skill',
+    legend: string,
+    entries: readonly { readonly id: string }[],
+    names: Texts['skills'],
+  ) {
+    const group = element('fieldset');
+
+    group.append(element('legend', legend));
+
+    for (const { id } of entries) {
+      const field = element('div', '', 'assignment');
+      const label = element('label', names[id].name, 'choice-name');
+      const select = element('select');
+      const details = element('span', names[id].description, 'choice-details');
+
+      select.id = `${kind}-${id}`;
+      select.name = select.id;
+      label.htmlFor = select.id;
+      details.id = `${select.id}-details`;
+      select.setAttribute('aria-describedby', details.id);
+      select.append(
+        new Option(ui.nobody, NOBODY, true, true),
+        ...cast.party.map((member) => new Option(texts.combatants[member.id], member.id)),
+      );
+      field.append(label, select, details);
+      group.append(field);
+    }
+
+    return group;
   }
 
   /** The wait and the action that ends it. `updateAway` fills them in and shows whichever applies. */
@@ -269,12 +370,50 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
     return [list, element('h3', ui.fragmentHeading), element('p', texts.clues[earned.clueId].fragment, 'fragment')];
   }
 
+  /**
+   * Why it ended this way. With a loadout: the reasons that still hold, what each skill and
+   * item did, and whether the outcome would have been another without them.
+   */
+  function reasons(state: SceneState) {
+    const explanation = state.journey && state.result ? explainLoadout(cast, state.journey, state.result) : null;
+
+    if (!explanation || !state.result) {
+      return (state.result?.reasons ?? []).map((reason) => element('p', texts.reasons[reason]));
+    }
+
+    const heading = element('h3', ui.loadoutHeading);
+    const list = element('ul', '', 'effects');
+
+    heading.id = 'loadout-heading';
+    list.setAttribute('aria-labelledby', heading.id);
+    list.append(
+      ...explanation.effects.map((effect) =>
+        element(
+          'li',
+          fill(ui[effectKeys[effect.kind]], {
+            ...effect,
+            member: texts.combatants[effect.memberId],
+            skill: 'skillId' in effect ? texts.skills[effect.skillId].name : '',
+            item: 'equipmentId' in effect ? texts.equipment[effect.equipmentId].name : '',
+          }),
+        ),
+      ),
+    );
+
+    return [
+      ...explanation.reasons.map((reason) => element('p', texts.reasons[reason])),
+      heading,
+      list,
+      element('p', ui[verdictKeys[`${state.result.outcome}-${explanation.without}`]]),
+    ];
+  }
+
   function result(state: SceneState) {
     const others = chapter.routes.filter(({ id }) => id !== state.routeId);
 
     return [
       element('h2', ui.resultHeading),
-      ...(state.result?.reasons ?? []).map((reason) => element('p', texts.reasons[reason])),
+      ...reasons(state),
       ...reward(state),
       element('h3', ui.decisionHeading),
       ...others.map(({ id }) =>
@@ -363,9 +502,31 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
     return snapshot.ambush ? `${encounter} ${ui.ambush}` : encounter;
   }
 
-  function updateCombat(snapshot: CombatSnapshot) {
-    const hit = snapshot.lastAttack;
+  /** One sentence for each event of a turn. */
+  function actionText(event: ActionEvent) {
+    const target = texts.combatants[event.targetId];
 
+    switch (event.type) {
+      case 'attack': {
+        const actor = texts.combatants[event.actorId];
+
+        return fill(event.critical ? ui.criticalAttack : ui.attack, { actor, target, damage: event.damage });
+      }
+      case 'skill-used': {
+        const actor = texts.combatants[event.actorId];
+
+        return fill(ui.skillUsed, { actor, skill: texts.skills[event.skillId].name, target });
+      }
+      case 'healed': {
+        return fill(ui.healed, { target, amount: event.amount });
+      }
+      case 'warded': {
+        return fill(ui.warded, { item: texts.equipment[event.equipmentId].name, target });
+      }
+    }
+  }
+
+  function updateCombat(snapshot: CombatSnapshot) {
     // A new encounter changes the enemies, so the lists are rebuilt around the same controls.
     if (!sameRoster([...healths.keys()], snapshot.standings)) {
       const lists = step.querySelectorAll('.standings');
@@ -379,13 +540,9 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
       healths.get(target.id)!.textContent = healthText(target);
     }
 
-    action!.textContent = hit
-      ? fill(hit.critical ? ui.criticalAttack : ui.attack, {
-          actor: texts.combatants[hit.actorId],
-          target: texts.combatants[hit.targetId],
-          damage: hit.damage,
-        })
-      : '';
+    // The whole last turn, so that the line never tells less than the health beside it: a
+    // guard or a heal replaces the attack before it, and a ward follows the hit it answers.
+    action!.textContent = snapshot.lastAction.map(actionText).join(' ');
   }
 
   const startOverDialog = startOver();

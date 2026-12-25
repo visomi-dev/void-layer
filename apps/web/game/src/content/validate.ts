@@ -4,7 +4,7 @@
 
 import { characterIds } from '../characters/model';
 import { simulateExpedition } from '../expedition';
-import type { Chapter, Combatant } from '../expedition';
+import type { Chapter, Combatant, Equipment, Skill } from '../expedition';
 import { locales } from '../messages';
 import type { Locale } from '../messages';
 import { stageSlots } from '../scene/layout';
@@ -14,6 +14,9 @@ import type { Texts } from './texts';
 export type Content = {
   readonly chapter: Chapter;
   readonly party: readonly Combatant[];
+  /** What the party may take before it sets out. The game offers each one to each member. */
+  readonly skills?: readonly Skill[];
+  readonly equipment?: readonly Equipment[];
   readonly texts: Readonly<Record<Locale, Texts>>;
 };
 
@@ -23,13 +26,15 @@ function duplicates(ids: readonly string[]): string[] {
   return [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
 }
 
-function uniqueIds({ chapter, party }: Content): string[] {
+function uniqueIds({ chapter, party, skills = [], equipment = [] }: Content): string[] {
   const groups: Readonly<Record<string, readonly string[]>> = {
     route: chapter.routes.map(({ id }) => id),
     preparation: chapter.preparations.map(({ id }) => id),
     encounter: chapter.encounters.map(({ id }) => id),
     // A route counts as walked once its clue is held, so two routes cannot share one.
     clue: chapter.routes.map(({ reward }) => reward.clueId),
+    skill: skills.map(({ id }) => id),
+    equipment: equipment.map(({ id }) => id),
   };
   // Combat events name a combatant by its id alone, so it is unique among those who can meet:
   // the party and the enemies of one encounter. Two encounters may hold the same enemy.
@@ -40,8 +45,9 @@ function uniqueIds({ chapter, party }: Content): string[] {
   return [
     ...Object.entries(groups).flatMap(([kind, ids]) => duplicates(ids).map((id) => `duplicate ${kind} id "${id}"`)),
     ...[...new Set(meeting)].map((id) => `duplicate combatant id "${id}"`),
-    // Routes and preparations name their radio buttons, so their ids are also ids of the page.
-    ...[...groups['route'], ...groups['preparation']]
+    // Routes and preparations name their radio buttons, and skills and items their selects, so
+    // their ids are also ids of the page.
+    ...[...groups['route'], ...groups['preparation'], ...groups['skill'], ...groups['equipment']]
       .filter((id) => id === '' || /\s/.test(id))
       .map((id) => `the id "${id}" is empty or has whitespace`),
   ];
@@ -144,16 +150,20 @@ function preparationProblems({ chapter, party }: Content): string[] {
 }
 
 /**
- * Every choice the game offers, played as the game plays it: the simulation checks what the
- * combatants carry and know, and a choice it refuses cannot be played.
+ * Every route and preparation the game offers, played as the game plays it: with the catalogs,
+ * so the simulation checks every skill and item in them and what the combatants carry and
+ * know, and a choice it refuses cannot be played.
+ *
+ * A loadout needs no play of its own: the game builds it from these same catalogs and party
+ * within the limits, so it names only ids that were checked here.
  */
-function playable({ chapter, party }: Content): string[] {
+function playable({ chapter, party, skills, equipment }: Content): string[] {
   const preparationIds = [null, ...chapter.preparations.map(({ id }) => id)];
 
   return chapter.routes.flatMap(({ id }) =>
     preparationIds.flatMap((preparationId) => {
       try {
-        simulateExpedition({ chapter, party, routeId: id, preparationId, seed: 0 });
+        simulateExpedition({ chapter, party, skills, equipment, routeId: id, preparationId, seed: 0 });
 
         return [];
       } catch (error) {
@@ -165,7 +175,7 @@ function playable({ chapter, party }: Content): string[] {
   );
 }
 
-function missingTexts({ chapter, party }: Content, locale: Locale, text: Texts): string[] {
+function missingTexts({ chapter, party, skills = [], equipment = [] }: Content, locale: Locale, text: Texts): string[] {
   const chapterText = text.chapters[chapter.id];
   const combatants = [...party, ...chapter.encounters.flatMap(({ enemies }) => enemies)];
   const entries: readonly (readonly [string, unknown])[] = [
@@ -182,6 +192,14 @@ function missingTexts({ chapter, party }: Content, locale: Locale, text: Texts):
     ...chapter.preparations.flatMap(({ id }) => [
       [`preparations.${id}.name`, text.preparations[id]?.name] as const,
       [`preparations.${id}.description`, text.preparations[id]?.description] as const,
+    ]),
+    ...skills.flatMap(({ id }) => [
+      [`skills.${id}.name`, text.skills[id]?.name] as const,
+      [`skills.${id}.description`, text.skills[id]?.description] as const,
+    ]),
+    ...equipment.flatMap(({ id }) => [
+      [`equipment.${id}.name`, text.equipment[id]?.name] as const,
+      [`equipment.${id}.description`, text.equipment[id]?.description] as const,
     ]),
     ...chapter.routes.flatMap(({ id, reward }) => [
       [`routes.${id}.name`, text.routes[id]?.name] as const,

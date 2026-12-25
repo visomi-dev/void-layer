@@ -21,8 +21,12 @@ const MAX_ROUNDS = 50;
 const DAMAGE_VARIANCE = 0.15;
 const CRITICAL_CHANCE = 0.1;
 const CRITICAL_MULTIPLIER = 1.5;
-const MAX_SKILLS = 2;
-const MAX_EQUIPMENT = 2;
+
+/** How many skills one combatant may take. */
+export const MAX_SKILLS = 2;
+
+/** How many items one combatant may carry. */
+export const MAX_EQUIPMENT = 2;
 
 type Side = 'party' | 'enemy';
 
@@ -42,6 +46,8 @@ type Fighter = {
   health: number;
   /** Share taken off the next hit; 0 when unguarded. */
   guard: number;
+  /** Ids of the wards carried and not spent yet. */
+  readonly wards: string[];
 };
 
 /** Mutable state of one run: the random stream and the event log with its clock. */
@@ -153,6 +159,10 @@ function isSkill(skill: Skill): boolean {
   }
 }
 
+function isEquipment(item: Equipment): boolean {
+  return isBonus(item.bonus) && (item.ward === undefined || typeof item.ward === 'boolean');
+}
+
 /** Rejects a catalog that defines an id twice or holds a number outside its range. */
 function assertCatalog<Entry extends { readonly id: string }>(
   entries: readonly Entry[] | undefined,
@@ -207,6 +217,7 @@ function toFighter(
       .map((skill) => ({ skill, readyAt: 0 })),
     health: maxHealth,
     guard: 0,
+    wards: equipment.filter((item) => item.ward).map((item) => item.id),
   };
 }
 
@@ -239,9 +250,11 @@ function hit(run: Run, actor: Fighter, target: Fighter, multiplier: number): voi
   const scale = variance * (critical ? CRITICAL_MULTIPLIER : 1) * (1 - target.guard);
   const damage = Math.max(1, Math.round((actor.attack * multiplier - target.defense) * scale));
   const tick = run.tick;
+  // A ward is spent only by the hit that would otherwise defeat its carrier.
+  const wardId = damage >= target.health ? target.wards.shift() : undefined;
 
   target.guard = 0;
-  target.health = Math.max(0, target.health - damage);
+  target.health = wardId === undefined ? Math.max(0, target.health - damage) : 1;
   run.events.push({
     type: 'attack',
     tick,
@@ -251,6 +264,10 @@ function hit(run: Run, actor: Fighter, target: Fighter, multiplier: number): voi
     critical,
     targetHealth: target.health,
   });
+
+  if (wardId !== undefined) {
+    run.events.push({ type: 'warded', tick, targetId: target.id, equipmentId: wardId });
+  }
 
   // A defeat belongs to the action that caused it, so it shares the tick of that attack.
   if (!isAlive(target)) {
@@ -430,7 +447,7 @@ export const simulateExpedition: SimulateExpedition = (input: ExpeditionInput) =
 
   assertUniqueCombatants(input.party, encounters);
   assertCatalog(input.skills, isSkill, 'skill');
-  assertCatalog(input.equipment, (item) => isBonus(item.bonus), 'equipment');
+  assertCatalog(input.equipment, isEquipment, 'equipment');
 
   const run: Run = { random: createRandom(input.seed), events: [], tick: 0 };
   const party = input.party.map((member) => toFighter(member, 'party', input, preparation?.bonus ?? {}, 1));

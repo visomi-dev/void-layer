@@ -14,6 +14,9 @@ export type Texts = {
   /** `risk` states the danger of the route in words. */
   readonly routes: Readonly<Record<string, Named & { readonly risk: string }>>;
   readonly preparations: Readonly<Record<string, Named>>;
+  /** PROVISIONAL: mechanical names, and descriptions that only state the effect. */
+  readonly skills: Readonly<Record<string, Named>>;
+  readonly equipment: Readonly<Record<string, Named>>;
   readonly encounters: Readonly<Record<string, string>>;
   readonly combatants: Readonly<Record<string, string>>;
   readonly items: Readonly<Record<string, Named>>;
@@ -50,6 +53,12 @@ export type UiKey =
   | 'preparationLegend'
   | 'noPreparation'
   | 'noPreparationDescription'
+  | 'equipmentLegend'
+  | 'skillsLegend'
+  | 'loadoutHint'
+  | 'nobody'
+  | 'tooManySkills'
+  | 'tooManyEquipment'
   | 'depart'
   | 'back'
   | 'awayHeading'
@@ -71,9 +80,24 @@ export type UiKey =
   | 'encounterLost'
   | 'attack'
   | 'criticalAttack'
+  | 'skillUsed'
+  | 'healed'
+  | 'warded'
   | 'victory'
   | 'defeat'
   | 'resultHeading'
+  | 'loadoutHeading'
+  | 'effectStrike'
+  | 'effectHeal'
+  | 'effectGuard'
+  | 'effectSkillUnused'
+  | 'effectWarded'
+  | 'effectWardUnused'
+  | 'effectCarried'
+  | 'loadoutDecisive'
+  | 'loadoutSpare'
+  | 'loadoutNotEnough'
+  | 'loadoutCostly'
   | 'item'
   | 'clue'
   | 'fragmentHeading'
@@ -117,6 +141,13 @@ const en: Texts = {
     preparationLegend: 'Preparations',
     noPreparation: 'Leave as you are',
     noPreparationDescription: 'No time lost. Nothing gained.',
+    equipmentLegend: 'Equipment',
+    skillsLegend: 'Skills',
+    loadoutHint:
+      'Give each one to a member of the party, or to nobody. A member takes at most {skills} skills and {equipment} items.',
+    nobody: 'Nobody',
+    tooManySkills: '{member} can take at most {max} skills.',
+    tooManyEquipment: '{member} can carry at most {max} items.',
     depart: 'Set out',
     back: 'Back to the paths',
     awayHeading: 'The party is away',
@@ -138,9 +169,24 @@ const en: Texts = {
     encounterLost: 'The party falls back.',
     attack: '{actor} strikes {target} for {damage}.',
     criticalAttack: '{actor} strikes {target} hard, for {damage}.',
+    skillUsed: '{actor} uses {skill} on {target}.',
+    healed: '{target} recovers {amount} health.',
+    warded: '{item} leaves {target} at 1 health.',
     victory: 'The party returns with what it found.',
     defeat: 'The party is driven back down.',
     resultHeading: 'Aftermath',
+    loadoutHeading: 'What you took',
+    effectStrike: '{skill}: {member} used it {uses}× and dealt {damage} damage in total.',
+    effectHeal: '{skill}: {member} used it {uses}× and restored {amount} health in total.',
+    effectGuard: '{skill}: {member} used it {uses}×. Guarded hits taken: {hits}, for {damage} damage in total.',
+    effectSkillUnused: '{skill}: {member} never got to use it.',
+    effectWarded: '{item}: it left {member} standing at 1 health after a hit that would have been the last.',
+    effectWardUnused: '{item}: {member} never needed it.',
+    effectCarried: '{item}: {member} carried it for the whole expedition.',
+    loadoutDecisive: 'Without any of this, the same expedition would have been lost.',
+    loadoutSpare: 'The party would have won this expedition without any of this as well.',
+    loadoutNotEnough: 'Without any of this, the party would have been driven back just the same.',
+    loadoutCostly: 'Without any of this, the party would have won this expedition.',
     item: 'Item',
     clue: 'Clue',
     fragmentHeading: 'What it tells you',
@@ -182,6 +228,27 @@ const en: Texts = {
     'bind-wounds': { name: 'Bind what is left of you', description: 'The party endures more before it falls.' },
     'whet-blades': { name: 'Whet the blades', description: 'Every strike of the party cuts deeper.' },
     'wax-ears': { name: 'Stop your ears with wax', description: 'Every blow against the party lands softer.' },
+  },
+  skills: {
+    'steady-guard': {
+      name: 'Steady guard',
+      description: 'Instead of attacking, covers the ally with the least health: the next hit on them deals 1 damage.',
+    },
+    mend: {
+      name: 'Mend',
+      description: 'Instead of attacking, restores health to the wounded ally with the least health.',
+    },
+    'heavy-strike': {
+      name: 'Heavy strike',
+      description: 'From time to time, a harder hit on the enemy with the least health.',
+    },
+  },
+  equipment: {
+    shield: { name: 'Shield', description: 'The carrier takes less damage from every hit.' },
+    charm: {
+      name: 'Charm',
+      description: 'Once per expedition, a hit that would defeat the carrier leaves them at 1 health instead.',
+    },
   },
   encounters: {
     'stair-strays': 'strays on the stair',
@@ -250,6 +317,13 @@ const es: Texts = {
     preparationLegend: 'Preparaciones',
     noPreparation: 'Partir tal como estás',
     noPreparationDescription: 'No pierdes tiempo. No ganas nada.',
+    equipmentLegend: 'Equipo',
+    skillsLegend: 'Habilidades',
+    loadoutHint:
+      'Dale cada cosa a un miembro del grupo, o a nadie. Un miembro lleva como máximo {skills} habilidades y {equipment} objetos.',
+    nobody: 'Nadie',
+    tooManySkills: '{member} puede llevar como máximo {max} habilidades.',
+    tooManyEquipment: '{member} puede llevar como máximo {max} objetos.',
     depart: 'Partir',
     back: 'Volver a los caminos',
     awayHeading: 'El grupo está fuera',
@@ -271,9 +345,25 @@ const es: Texts = {
     encounterLost: 'El grupo retrocede.',
     attack: '{actor} golpea a {target} y le quita {damage}.',
     criticalAttack: '{actor} golpea con fuerza a {target} y le quita {damage}.',
+    skillUsed: '{actor} usa {skill} sobre {target}.',
+    healed: '{target} recupera {amount} de salud.',
+    warded: '{item} deja a {target} con 1 de salud.',
     victory: 'El grupo regresa con lo que encontró.',
     defeat: 'El grupo es empujado de vuelta abajo.',
     resultHeading: 'Lo que queda',
+    loadoutHeading: 'Lo que llevaste',
+    effectStrike: '{skill}: {member} usó esta habilidad {uses}× e hizo {damage} de daño en total.',
+    effectHeal: '{skill}: {member} usó esta habilidad {uses}× y devolvió {amount} de salud en total.',
+    effectGuard:
+      '{skill}: {member} usó esta habilidad {uses}×. Golpes recibidos con guardia: {hits}, con {damage} de daño en total.',
+    effectSkillUnused: '{skill}: {member} no llegó a usar esta habilidad.',
+    effectWarded: '{item}: dejó a {member} en pie con 1 de salud tras un golpe que habría sido el último.',
+    effectWardUnused: '{item}: {member} no llegó a necesitar este objeto.',
+    effectCarried: '{item}: {member} llevó este objeto durante toda la expedición.',
+    loadoutDecisive: 'Sin nada de esto, la misma expedición se habría perdido.',
+    loadoutSpare: 'El grupo habría ganado esta expedición también sin nada de esto.',
+    loadoutNotEnough: 'Sin nada de esto, el grupo habría sido rechazado igual.',
+    loadoutCostly: 'Sin nada de esto, el grupo habría ganado esta expedición.',
     item: 'Objeto',
     clue: 'Pista',
     fragmentHeading: 'Lo que te revela',
@@ -317,6 +407,27 @@ const es: Texts = {
     'bind-wounds': { name: 'Venda lo que queda de ti', description: 'El grupo aguanta más antes de caer.' },
     'whet-blades': { name: 'Afila las hojas', description: 'Cada golpe del grupo corta más hondo.' },
     'wax-ears': { name: 'Tápate los oídos con cera', description: 'Cada golpe contra el grupo pega más suave.' },
+  },
+  skills: {
+    'steady-guard': {
+      name: 'Guardia firme',
+      description: 'En vez de atacar, cubre al aliado con menos salud: el siguiente golpe que reciba le quita 1.',
+    },
+    mend: {
+      name: 'Curar',
+      description: 'En vez de atacar, devuelve salud al aliado herido con menos salud.',
+    },
+    'heavy-strike': {
+      name: 'Golpe fuerte',
+      description: 'De vez en cuando, un golpe más fuerte al enemigo con menos salud.',
+    },
+  },
+  equipment: {
+    shield: { name: 'Escudo', description: 'Quien lo lleva recibe menos daño de cada golpe.' },
+    charm: {
+      name: 'Amuleto',
+      description: 'Una vez por expedición, un golpe que derribaría a quien lo lleva lo deja con 1 de salud.',
+    },
   },
   encounters: {
     'stair-strays': 'extraviados en la escalera',

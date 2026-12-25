@@ -1,7 +1,7 @@
 // A timed expedition: it sets out at one moment, takes real time and is resolved exactly
 // once. Pure: the caller passes the current time in, and nothing here reads a clock.
 //
-// A journey stores what decides its outcome (the choices and the seed), not the outcome:
+// A journey stores what decides its outcome (the choices, the loadout and the seed), not the outcome:
 // `simulateExpedition` computes it again from the record plus the same simulation inputs
 // (content, party and catalogs), however long the game was closed.
 //
@@ -15,6 +15,9 @@
 // Range. Times are non-negative safe integers and a duration is a positive safe integer whose
 // end (`startedAt + durationMs`) is also a safe integer, so every subtraction and comparison
 // here is exact. Anything outside is rejected instead of being rounded into an early return.
+
+import { isPartyLoadout } from './party-loadout';
+import type { PartyLoadout } from './party-loadout';
 
 export type JourneyConfig = {
   readonly durationMs: number;
@@ -32,6 +35,8 @@ export const journeyConfig: JourneyConfig = {
 export type JourneyChoice = {
   readonly routeId: string;
   readonly preparationId: string | null;
+  /** What each member took. It is part of what was chosen at departure, so the outcome depends on it. */
+  readonly loadout: PartyLoadout;
 };
 
 /** Plain data that survives JSON unchanged. Times are milliseconds since the epoch. */
@@ -84,7 +89,7 @@ function assertJourney(value: unknown): asserts value is Journey {
     throw new TypeError('Invalid journey');
   }
 
-  const { routeId, preparationId, seed, startedAt, durationMs, claimedAt } = value as Record<string, unknown>;
+  const { routeId, preparationId, loadout, seed, startedAt, durationMs, claimedAt } = value as Record<string, unknown>;
 
   if (!isId(routeId)) {
     throw new TypeError('Invalid route');
@@ -92,6 +97,10 @@ function assertJourney(value: unknown): asserts value is Journey {
 
   if (preparationId !== null && !isId(preparationId)) {
     throw new TypeError('Invalid preparation');
+  }
+
+  if (!isPartyLoadout(loadout)) {
+    throw new TypeError('Invalid loadout');
   }
 
   if (!Number.isInteger(seed) || (seed as number) < 0 || (seed as number) > 0xff_ff_ff_ff) {
@@ -149,6 +158,7 @@ export function start(
   const journey = {
     routeId: choice.routeId,
     preparationId: choice.preparationId,
+    loadout: choice.loadout,
     seed,
     startedAt: now,
     durationMs: config.durationMs,

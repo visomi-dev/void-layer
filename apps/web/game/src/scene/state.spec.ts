@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chapter, Combatant, ExpeditionResult } from '../expedition';
 import { journeyConfig } from '../expedition/journey';
 
-import { attackPlayed, combatSnapshot, initialState, reduce, sameRoster } from './state';
+import { attackPlayed, combatSnapshot, expeditionOf, initialState, reduce, sameRoster } from './state';
 import type { SceneAction, SceneState } from './state';
 
 const hero: Combatant = { id: 'hero', figureId: 'traveller', maxHealth: 20, attack: 5, defense: 1, speed: 5 };
@@ -77,6 +77,7 @@ const BACK = SET_OUT + journeyConfig.durationMs;
 const journey = {
   routeId: 'low',
   preparationId: 'rest',
+  loadout: [],
   seed: 7,
   startedAt: SET_OUT,
   durationMs: journeyConfig.durationMs,
@@ -85,7 +86,7 @@ const journey = {
 const setOut: readonly SceneAction[] = [
   { type: 'begin' },
   { type: 'choose-route', routeId: 'low' },
-  { type: 'depart', preparationId: 'rest', seed: 7, now: SET_OUT },
+  { type: 'depart', preparationId: 'rest', loadout: [], seed: 7, now: SET_OUT },
 ];
 /** Up to the start of the combat: the party sets out, comes back and is received. */
 const depart: readonly SceneAction[] = [...setOut, { type: 'receive', now: BACK, result: victory }];
@@ -110,7 +111,7 @@ describe('scene state', () => {
   it('ignores actions that do not belong to the current step', () => {
     const ignored: readonly SceneAction[] = [
       { type: 'choose-route', routeId: 'low' },
-      { type: 'depart', preparationId: null, seed: 7, now: SET_OUT },
+      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
       { type: 'receive', now: BACK, result: victory },
       { type: 'advance' },
       { type: 'skip' },
@@ -175,7 +176,7 @@ describe('scene state', () => {
     const state = play([
       { type: 'begin' },
       { type: 'choose-route', routeId: 'high' },
-      { type: 'depart', preparationId: null, seed: 7, now: SET_OUT },
+      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
       { type: 'receive', now: BACK, result: defeat },
       { type: 'skip' },
     ]);
@@ -239,8 +240,53 @@ describe('journey', () => {
     });
   });
 
+  it('records in the journey what each member took, and nothing when nothing was taken', () => {
+    const loadout = [{ memberId: 'hero', skillIds: ['brace'], equipmentIds: ['plate'] }];
+    const equipped = play([
+      ...setOut.slice(0, 2),
+      { type: 'depart', preparationId: null, loadout, seed: 7, now: SET_OUT },
+    ]);
+
+    expect(equipped).toMatchObject({ step: 'away', journey: { ...journey, preparationId: null, loadout } });
+    expect(play(setOut).journey?.loadout).toEqual([]);
+  });
+
+  it('refuses a loadout over the limits instead of setting out with it', () => {
+    const loadout = [{ memberId: 'hero', skillIds: ['a', 'b', 'c'], equipmentIds: [] }];
+    const atPreparation = play(setOut.slice(0, 2));
+
+    expect(() =>
+      reduce(atPreparation, { type: 'depart', preparationId: null, loadout, seed: 7, now: SET_OUT }),
+    ).toThrow('Invalid loadout');
+  });
+
+  it('fights the expedition of a journey with the party as it set out', () => {
+    const equipment = [{ id: 'plate', bonus: { defense: 9 } }];
+    const loadout = [{ memberId: 'hero', skillIds: [], equipmentIds: ['plate'] }];
+    const input = expeditionOf({ ...cast, equipment }, { ...journey, loadout });
+
+    expect(input).toEqual({
+      chapter,
+      equipment,
+      party: [{ ...hero, skillIds: [], equipmentIds: ['plate'] }],
+      routeId: 'low',
+      preparationId: 'rest',
+      seed: 7,
+    });
+    expect(expeditionOf(cast, journey)).toEqual({
+      chapter,
+      party: [hero],
+      routeId: 'low',
+      preparationId: 'rest',
+      seed: 7,
+    });
+  });
+
   it('keeps the choice of leaving unprepared', () => {
-    const unprepared = play([...setOut.slice(0, 2), { type: 'depart', preparationId: null, seed: 7, now: SET_OUT }]);
+    const unprepared = play([
+      ...setOut.slice(0, 2),
+      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT },
+    ]);
 
     expect(unprepared).toMatchObject({ step: 'away', preparationId: null, journey: { preparationId: null } });
   });
@@ -284,7 +330,7 @@ describe('journey', () => {
     const ignored: readonly SceneAction[] = [
       { type: 'begin' },
       { type: 'choose-route', routeId: 'high' },
-      { type: 'depart', preparationId: null, seed: 8, now: BACK },
+      { type: 'depart', preparationId: null, loadout: [], seed: 8, now: BACK },
       { type: 'advance' },
       { type: 'skip' },
       { type: 'return' },
@@ -299,7 +345,7 @@ describe('journey', () => {
     const held = { ...play(setOut.slice(0, 2)), journey };
 
     expect(journeyConfig.maxConcurrent).toBe(1);
-    expect(reduce(held, { type: 'depart', preparationId: null, seed: 8, now: BACK })).toBe(held);
+    expect(reduce(held, { type: 'depart', preparationId: null, loadout: [], seed: 8, now: BACK })).toBe(held);
   });
 
   it('drops the claimed journey with its result, and all of it on starting over', () => {
@@ -315,7 +361,7 @@ describe('journey', () => {
     const again = play(
       [
         { type: 'choose-route', routeId: 'high' },
-        { type: 'depart', preparationId: null, seed: 9, now: BACK + 10 },
+        { type: 'depart', preparationId: null, loadout: [], seed: 9, now: BACK + 10 },
       ],
       play([...depart, { type: 'skip' }]),
     );
@@ -340,6 +386,7 @@ describe('combat snapshot', () => {
       ambush: false,
       ended: null,
       lastAttack: null,
+      lastAction: [],
       standings: [{ id: 'hero', figureId: 'traveller', side: 'party', health: 20, maxHealth: 20 }],
     });
   });
@@ -394,6 +441,45 @@ describe('combat snapshot', () => {
         { id: 'owl', health: 8 },
       ],
     });
+  });
+
+  it('holds the last turn played: the attack alone, until the next one replaces it', () => {
+    const [, ratHits, heroHits, , ended, started, lastHit] = victory.events;
+
+    expect(at(1).lastAction).toEqual([]);
+    expect(at(2).lastAction).toEqual([ratHits]);
+    // The defeat that the attack causes is told by the health, not as an action of its own.
+    expect(at(4).lastAction).toEqual([heroHits]);
+    // The end of the encounter is no turn, so the last one still stands beside it.
+    expect(victory.events[4]).toBe(ended);
+    expect(at(5).lastAction).toEqual([heroHits]);
+    // Nobody has acted yet in the next encounter.
+    expect(victory.events[5]).toBe(started);
+    expect(at(6).lastAction).toEqual([]);
+    expect(at(7).lastAction).toEqual([lastHit]);
+  });
+
+  it('holds a skill with what it causes, a ward with the hit it answers, and a guard alone', () => {
+    const events: ExpeditionResult['events'] = [
+      { type: 'encounter-started', tick: 0, encounterId: 'rats', ambush: false, roster: roster(25, ['rat', 6]) },
+      { type: 'attack', tick: 1, actorId: 'rat', targetId: 'hero', damage: 30, critical: false, targetHealth: 1 },
+      { type: 'warded', tick: 1, targetId: 'hero', equipmentId: 'plate' },
+      { type: 'skill-used', tick: 2, actorId: 'hero', skillId: 'rest', targetId: 'hero' },
+      { type: 'healed', tick: 2, targetId: 'hero', amount: 6, targetHealth: 7 },
+      { type: 'skill-used', tick: 3, actorId: 'rat', skillId: 'brace', targetId: 'rat' },
+      { type: 'skill-used', tick: 4, actorId: 'hero', skillId: 'cleave', targetId: 'rat' },
+      { type: 'attack', tick: 4, actorId: 'hero', targetId: 'rat', damage: 1, critical: false, targetHealth: 5 },
+    ];
+    const state = { ...play(depart), result: { ...victory, events } };
+    const after = (played: number) => combatSnapshot(cast, { ...state, played });
+
+    expect(after(3)).toMatchObject({ lastAction: events.slice(1, 3), lastAttack: events[1] });
+    expect(after(3).standings[0]).toMatchObject({ id: 'hero', health: 1 });
+    expect(after(5)).toMatchObject({ lastAction: events.slice(3, 5), lastAttack: events[1] });
+    expect(after(5).standings[0]).toMatchObject({ id: 'hero', health: 7 });
+    // A guard causes nothing on its tick: the turn is the skill alone, not the attack before it.
+    expect(after(6).lastAction).toEqual([events[5]]);
+    expect(after(8)).toMatchObject({ lastAction: events.slice(6, 8), lastAttack: events[7] });
   });
 
   it('tells whether the rendered combatants are still the current ones', () => {

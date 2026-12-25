@@ -2,18 +2,38 @@
 // first playable scene; the author will rewrite the story and rebalance the encounters.
 // Player-facing text lives in ./texts, keyed by the ids declared here.
 
-import type { Chapter, Combatant } from '../expedition';
+import type { Chapter, Combatant, Equipment, Skill } from '../expedition';
 
 /**
- * Bump this whenever a number below or the expedition simulation changes. A saved result is
+ * Bump this whenever a number below, a catalog or the expedition simulation changes. A saved result is
  * computed again from its seed, so with other numbers the same seed could tell another
  * outcome; a save from another revision reopens on the intro with its clues instead.
  */
-export const CONTENT_REVISION = 1;
+export const CONTENT_REVISION = 2;
 
 export const startingParty: readonly Combatant[] = [
   { id: 'traveller', figureId: 'traveller', maxHealth: 30, attack: 8, defense: 2, speed: 5 },
   { id: 'elf', figureId: 'elf', maxHealth: 20, attack: 6, defense: 1, speed: 7 },
+];
+
+// PROVISIONAL LOADOUT. Mechanical placeholders with no place in the story yet: the ids, the
+// numbers and the names in ./texts only state what each one does. The player gives each to one
+// member before setting out, or to nobody; the order here is the order skills are tried in.
+
+export const equipment: readonly Equipment[] = [
+  // Plain numbers: the carrier takes less from every hit.
+  { id: 'shield', bonus: { defense: 2 } },
+  // No numbers at all: the carrier stands through the one hit that would have defeated it.
+  { id: 'charm', bonus: {}, ward: true },
+];
+
+export const skills: readonly Skill[] = [
+  // Takes all but 1 damage off the next hit on the weakest ally, which can change who comes back.
+  { id: 'steady-guard', kind: 'guard', cooldown: 8, reduction: 1 },
+  // Gives health back, so the party can take more than it set out with. It costs an attack.
+  { id: 'mend', kind: 'heal', cooldown: 6, amount: 6 },
+  // More damage, and on the weakest enemy instead of a random one.
+  { id: 'heavy-strike', kind: 'strike', cooldown: 8, multiplier: 2, target: 'lowest-health' },
 ];
 
 export const firstScene: Chapter = {

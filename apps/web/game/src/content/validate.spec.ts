@@ -9,12 +9,12 @@ import { combatSnapshot, initialState, reduce } from '../scene/state';
 import { earnedRewards } from '../scene/views';
 
 import { extendedChapter, extendedContent, extraRoute } from './extended.fixture';
-import { firstScene, startingParty } from './first-scene';
+import { equipment, firstScene, skills, startingParty } from './first-scene';
 import { texts } from './texts';
 import { validateContent } from './validate';
 import type { Content } from './validate';
 
-const shipped: Content = { chapter: firstScene, party: startingParty, texts };
+const shipped: Content = { chapter: firstScene, party: startingParty, skills, equipment, texts };
 
 function withChapter(change: Partial<Chapter>): Content {
   return { ...shipped, chapter: { ...firstScene, ...change } };
@@ -27,6 +27,23 @@ const extra: Combatant = { id: 'extra', figureId: 'soul', maxHealth: 5, attack: 
 describe('content validation', () => {
   it('accepts the shipped content', () => {
     expect(validateContent(shipped)).toEqual([]);
+  });
+
+  it('validates the catalogs the game hands to the simulation, and accepts content without any', () => {
+    const { skills: _skills, equipment: _equipment, ...bare } = shipped;
+
+    expect(shipped.skills).toBe(skills);
+    expect(shipped.equipment).toBe(equipment);
+    expect(validateContent(bare)).toEqual([]);
+  });
+
+  it('resolves from the catalogs what a member of the party already knows and carries', () => {
+    const party = [{ ...startingParty[0], skillIds: ['mend'], equipmentIds: ['charm'] }, startingParty[1]];
+
+    expect(validateContent({ ...shipped, party })).toEqual([]);
+    expect(validateContent({ ...shipped, party, skills: [] })).toContain(
+      'route "ash-stair" cannot be played: Unknown skill',
+    );
   });
 
   it('does not mark a final encounter in the shipped chapter: that is for the author to decide', () => {
@@ -94,6 +111,38 @@ describe('content validation', () => {
       'a skill no catalog defines',
       { ...shipped, party: [{ ...startingParty[0], skillIds: ['missing'] }] },
       'route "ash-stair" cannot be played: Unknown skill',
+    ],
+    ['a repeated skill', { ...shipped, skills: [skills[0], skills[0]] }, 'duplicate skill id "steady-guard"'],
+    ['a repeated item', { ...shipped, equipment: [equipment[0], equipment[0]] }, 'duplicate equipment id "shield"'],
+    [
+      'an item id with whitespace',
+      { ...shipped, equipment: [{ id: 'old shield', bonus: {} }] },
+      'the id "old shield" is empty or has whitespace',
+    ],
+    [
+      'an empty skill id',
+      { ...shipped, skills: [{ id: '', kind: 'passive', bonus: {} }] },
+      'the id "" is empty or has whitespace',
+    ],
+    [
+      'a skill that never rests',
+      { ...shipped, skills: [{ id: 'mend', kind: 'heal', cooldown: 0, amount: 6 }] },
+      'route "ash-stair" cannot be played: Invalid skill',
+    ],
+    [
+      'an item with a bonus that is not a number',
+      { ...shipped, equipment: [{ id: 'shield', bonus: { defense: Number.NaN } }] },
+      'route "bell-gallery" cannot be played with "wax-ears": Invalid equipment',
+    ],
+    [
+      'a skill without text',
+      { ...shipped, skills: [...skills, { id: 'untold', kind: 'passive', bonus: {} }] },
+      'es: no text for skills.untold.description',
+    ],
+    [
+      'an item without text',
+      { ...shipped, equipment: [...equipment, { id: 'untold', bonus: {} }] },
+      'en: no text for equipment.untold.name',
     ],
     [
       'a final encounter that does not exist',
@@ -213,7 +262,7 @@ describe('a route and an encounter added as data', () => {
     const away = [
       { type: 'begin' } as const,
       { type: 'choose-route', routeId: extraRoute.id } as const,
-      { type: 'depart', preparationId: 'bind-wounds', seed, now: SET_OUT } as const,
+      { type: 'depart', preparationId: 'bind-wounds', loadout: [], seed, now: SET_OUT } as const,
     ].reduce(reduce, initialState);
 
     // Saved and reopened while away, as on any shipped route.

@@ -37,6 +37,14 @@ const languages = [
       riskyClue: 'The first toll',
       riskyFragment: 'He was guarding the stair behind it.',
       takeOther: 'Take the other path: The Bell Gallery',
+      // In the order of the page: the items and then the skills, each one given to nobody at first.
+      loadout: ['Shield', 'Charm', 'Steady guard', 'Mend', 'Heavy strike'],
+      // Who gets each of them on the second expedition, in the same order.
+      carriers: ['Nobody', 'The Elf', 'The Traveller', 'Nobody', 'Nobody'],
+      loadoutHeading: 'What you took',
+      guardEffect: 'Steady guard: The Traveller used it 3×. Guarded hits taken: 2, for 2 damage in total.',
+      charmEffect: 'Charm: The Elf never needed it.',
+      verdict: 'The party would have won this expedition without any of this as well.',
     },
   },
   {
@@ -69,6 +77,13 @@ const languages = [
       riskyClue: 'El primer toque',
       riskyFragment: 'Custodiaba la escalera que hay detrás.',
       takeOther: 'Tomar el otro camino: La Galería de la Campana',
+      loadout: ['Escudo', 'Amuleto', 'Guardia firme', 'Curar', 'Golpe fuerte'],
+      carriers: ['Nadie', 'El Elfo', 'El Viajero', 'Nadie', 'Nadie'],
+      loadoutHeading: 'Lo que llevaste',
+      guardEffect:
+        'Guardia firme: El Viajero usó esta habilidad 3×. Golpes recibidos con guardia: 2, con 2 de daño en total.',
+      charmEffect: 'Amuleto: El Elfo no llegó a necesitar este objeto.',
+      verdict: 'El grupo habría ganado esta expedición también sin nada de esto.',
     },
   },
 ];
@@ -125,7 +140,7 @@ function expectArtServed(art: ReturnType<typeof collectRequests>['art'], files: 
 }
 
 /** Moves focus to the next control, checks that it is the expected one and activates it. */
-async function tabTo(page: Page, role: 'button' | 'radio', name: string, key?: 'Enter') {
+async function tabTo(page: Page, role: 'button' | 'combobox' | 'radio', name: string, key?: 'Enter') {
   const control = page.getByRole(role, { name, exact: true });
 
   await page.keyboard.press('Tab');
@@ -240,6 +255,13 @@ for (const { locale, lang, text } of languages) {
 
         await expect(preparation).toBeChecked();
 
+        // The loadout follows in the same form: one native select each, nothing taken by default.
+        for (const name of text.loadout) {
+          const select = await tabTo(page, 'combobox', name);
+
+          await expect(select).toHaveValue('');
+        }
+
         await tabTo(page, 'button', text.depart, 'Enter');
 
         // The party is away for a while; nothing can be received before it is back.
@@ -273,6 +295,9 @@ for (const { locale, lang, text } of languages) {
 
         await expect(page.getByText(text.safeFragment)).toBeVisible();
 
+        // Nothing was taken, so there is no loadout to explain.
+        await expect(page.getByRole('heading', { name: text.loadoutHeading })).toBeHidden();
+
         // The clue opens a new decision: the other route, with a different consequence.
         await tabTo(page, 'button', text.takeOther, 'Enter');
 
@@ -281,6 +306,13 @@ for (const { locale, lang, text } of languages) {
         await expect(page.getByText(text.riskyRoute)).toBeVisible();
 
         await tabTo(page, 'radio', text.firstPreparation);
+
+        // This time the Elf carries the charm and the Traveller takes the guard.
+        for (const [index, name] of text.loadout.entries()) {
+          const select = await tabTo(page, 'combobox', name);
+
+          await select.selectOption({ label: text.carriers[index] });
+        }
 
         // With time stopped the combat cannot play itself out, so only Skip reaches the outcome.
         await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
@@ -309,6 +341,13 @@ for (const { locale, lang, text } of languages) {
         await expect(page.getByText(text.riskyClue)).toBeVisible();
 
         await expect(page.getByText(text.riskyFragment)).toBeVisible();
+
+        // The result tells what each thing taken did, and whether it changed the outcome.
+        const effects = page.getByRole('list', { name: text.loadoutHeading }).getByRole('listitem');
+
+        await expect(effects).toHaveText([text.guardEffect, text.charmEffect]);
+
+        await expect(page.getByText(text.verdict)).toBeVisible();
 
         await expect(page.getByText(text.safeItem)).toBeHidden();
 

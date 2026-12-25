@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { extendedChapter, extendedContent } from '../content/extended.fixture';
-import { firstScene, startingParty } from '../content/first-scene';
+import { equipment, firstScene, skills, startingParty } from '../content/first-scene';
 import { texts } from '../content/texts';
 import { simulateExpedition } from '../expedition';
 import { journeyConfig } from '../expedition/journey';
@@ -13,7 +13,7 @@ import { combatSnapshot, initialState, reduce } from './state';
 import type { Cast, SceneAction, SceneState } from './state';
 import { createView } from './view';
 
-const cast = { chapter: firstScene, party: startingParty };
+const cast = { chapter: firstScene, party: startingParty, skills, equipment };
 // With this seed the party wins the safe route after the first preparation.
 const seed = 2;
 const SET_OUT = 1_000_000;
@@ -22,7 +22,7 @@ const result = simulateExpedition({ ...cast, routeId: 'ash-stair', preparationId
 const toCombat: readonly SceneAction[] = [
   { type: 'begin' },
   { type: 'choose-route', routeId: 'ash-stair' },
-  { type: 'depart', preparationId: 'bind-wounds', seed, now: SET_OUT },
+  { type: 'depart', preparationId: 'bind-wounds', loadout: [], seed, now: SET_OUT },
   { type: 'receive', now: BACK, result },
 ];
 
@@ -37,7 +37,15 @@ function mount(locale: Locale = 'en', game: Cast = cast, text = texts[locale]) {
     '<nav id="views"></nav><footer id="controls" hidden></footer>';
 
   const [status, step, panel, nav, controls] = ['status', 'step', 'panel', 'views', 'controls'].map(find);
-  const view = createView({ step, status, controls, texts: text, chapter: game.chapter, onIntent: () => undefined });
+  const view = createView({
+    step,
+    status,
+    controls,
+    texts: text,
+    chapter: game.chapter,
+    cast: game,
+    onIntent: () => undefined,
+  });
   const shell = createShell({ nav, step, panel, texts: text, cast: game });
   let state = initialState;
 
