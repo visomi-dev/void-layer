@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import { sceneUrl } from './saved-journey';
+import { reopenOnFirstTurn, sceneUrl } from './saved-journey';
 
 const languages = [
   {
@@ -75,7 +75,11 @@ async function tabToView(page: Page, views: string, name: string, key?: 'Enter')
   }
 }
 
-test.use({ viewport: { width: 360, height: 640 } });
+// These tests are about the views, not about the picture. Without the lunge of each attack a battle
+// draws about one frame a tick instead of one a display frame (17 against 121 for the battle of
+// the safe route, counted on the phone project), which is what the software renderer of that
+// project has to get through before the page can be left.
+test.use({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 } });
 
 for (const { locale, text } of languages) {
   test.describe(locale, () => {
@@ -169,7 +173,11 @@ for (const { locale, text } of languages) {
 
       await page.getByRole('button', { name: text.depart }).click();
 
-      await expect(heading(page, text.combat)).toBeFocused();
+      // The battle plays by itself on a timer. Taken up from its first turn it waits instead,
+      // so nothing below has to happen before it ends.
+      await reopenOnFirstTurn(page);
+
+      await expect(heading(page, text.combat)).toBeVisible();
 
       // The battle is under way under another view, and the expeditions still show it.
       await viewButton(page, text.views, text.party).click();

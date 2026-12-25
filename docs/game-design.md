@@ -36,12 +36,14 @@ worker.
 1. Read a chapter.
 2. Compare two routes.
 3. Prepare the party.
-4. Watch an automatic combat.
+4. Fight a turn-based battle: automatic by default, and the player can take
+   control of its turns at any time.
 5. On victory, receive an item and a clue.
 6. Make the next decision.
 
-Offline progression is planned: expeditions are meant to continue while the
-player is away. The current prototype runs an expedition in browser memory only.
+An expedition has no fixed wait: it is played as soon as the party sets out, and
+stays as it was left while the game is closed. The current prototype keeps an
+expedition in the browser only.
 
 ## Art direction
 
@@ -87,8 +89,9 @@ here.
 
 The work fronts, in no committed order:
 
-- **Expedition simulation.** Automatic combat that is reproducible: the same
-  inputs produce the same result.
+- **Expedition simulation.** Turn-based combat that is reproducible: the same
+  inputs and the same decisions produce the same result. It is automatic by
+  default, and the player can take control.
 - **First playable scene.** The core loop above, playable from start to finish.
 - **Character art.** Characters drawn in all views: isometric, front and side.
 - **Marketing site.** The public website that presents the game.

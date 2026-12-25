@@ -24,14 +24,14 @@ export const es = {
   repoDocs: 'Guías del repositorio',
   apiGuide: 'Guía de la API y de autenticación',
   home: {
-    title: 'Void Layer: RPG narrativo de combate automático',
+    title: 'Void Layer: RPG narrativo de combate por turnos',
     description:
-      'RPG narrativo para navegador. Elige la ruta, prepara a tu grupo y mira cómo pelea por ti. Juega la primera escena, sin descargas ni registro.',
+      'RPG narrativo para navegador. Elige la ruta, prepara a tu grupo y pelea por turnos o deja que pelee por ti. Juega la primera escena, sin descargas ni registro.',
     sectionsLabel: 'Secciones',
     sections: ['El juego', 'Razas', 'Qué sigue'],
     headline: 'Renaces frente a una torre de cien pisos',
     intro:
-      'Void Layer es un RPG narrativo para tu navegador. Elige la ruta, prepara a tu grupo y mira cómo pelea por ti.',
+      'Void Layer es un RPG narrativo para tu navegador. Elige la ruta, prepara a tu grupo y pelea turno a turno, o deja que pelee por ti.',
     cta: 'Jugar la primera escena',
     note: 'Prototipo temprano, por ahora en texto. Sin descargas ni registro.',
     ideaTitle: 'Como leer una novela, contigo adentro',
@@ -45,8 +45,8 @@ export const es = {
       ],
       ['Prepara a tu grupo', 'Aguantar más, pegar más fuerte o cubrirse mejor. Solo hay tiempo para una cosa.'],
       [
-        'Vuelve para el combate',
-        'La expedición toma tiempo y sigue aunque cierres el juego. Al volver ves la pelea, que se resuelve sola. Si tu grupo resiste, trae un objeto, una pista y otra decisión.',
+        'Entra al combate',
+        'Tu grupo pelea solo, por turnos, y puedes tomar el control cuando quieras. Si resiste, trae un objeto, una pista y otra decisión. Si te vas, la expedición sigue hasta que vuelvas.',
       ],
     ],
     racesTitle: ['Llegas como un alma.', 'Tú eliges quién ser.'],
@@ -92,7 +92,7 @@ export const es = {
       'La primera escena, con dos rutas',
       'Una preparación a elegir antes de salir',
       'Expediciones que siguen cuando cierras el juego',
-      'Combate automático',
+      'Combate por turnos, automático o manual',
       'Tu partida, guardada en tu navegador',
     ],
     laterTitle: 'Viene después',

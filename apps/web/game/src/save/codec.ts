@@ -19,7 +19,7 @@ import { playExpedition } from '../expedition';
 import type { Battle, Chapter } from '../expedition';
 import { isJourney } from '../expedition/journey';
 import type { Journey } from '../expedition/journey';
-import { battleConfig, battleOf, expeditionOf, initialState, settle } from '../scene/state';
+import { battleConfig, battleOf, expeditionOf, fightOn, initialState, settle } from '../scene/state';
 import type { Cast, SceneState, Step } from '../scene/state';
 
 export const SAVE_VERSION = 4;
@@ -236,27 +236,37 @@ function tellsSameExpedition({ routeId, preparationId, seed }: Envelope, journey
   );
 }
 
+type Fought = { readonly journey: Journey | null; readonly battle: Battle | null };
+
 /**
- * The battle that the save records, fought again: `null` when no expedition has set out on its
- * step. Throws on a record that tells no battle.
+ * The battle that the save records, fought again, with its journey: no battle when no
+ * expedition has set out on its step. Throws on a record that tells no battle.
  */
-function battleIn(cast: Cast, { routeId, preparationId, seed, journey }: Envelope): Battle | null {
+function battleIn(cast: Cast, { routeId, preparationId, seed, journey }: Envelope): Fought {
+  // Nothing was decided yet: as on setting out, a battle that ends before the party has a turn
+  // is claimed there and then. A save of a version that waited may hold such a journey.
+  if (journey?.claimedAt === null && journey.decisions.length === 0) {
+    return fightOn(cast, journey, journey.startedAt);
+  }
+
   if (journey) {
-    return battleOf(cast, journey);
+    return { journey, battle: battleOf(cast, journey) };
   }
 
   // A result saved before journeys existed has none: its party had taken nothing and fought by itself.
-  return routeId === null || seed === null
-    ? null
-    : playExpedition(expeditionOf(cast, { routeId, preparationId, loadout: [], seed }), [], true);
+  const battle =
+    routeId === null || seed === null
+      ? null
+      : playExpedition(expeditionOf(cast, { routeId, preparationId, loadout: [], seed }), [], true);
+
+  return { journey, battle };
 }
 
 /** The state that a checked save tells, with its battle fought again from the record. */
 function reopen(cast: Cast, envelope: Envelope): Decoded {
-  const { contentRevision, step, routeId, preparationId, seed, journey, clueIds } = envelope;
+  const { contentRevision, step, routeId, preparationId, seed, clueIds } = envelope;
   const sameRevision = contentRevision === CONTENT_REVISION;
   const dropped: Decoded = { ok: true, state: { ...initialState, clueIds } };
-  const state: SceneState = { ...initialState, step, routeId, preparationId, journey, clueIds };
 
   // With other numbers the seed could tell another outcome than the one the player saw, and
   // contradict the clues already earned. The result is dropped; the clues are kept.
@@ -264,10 +274,10 @@ function reopen(cast: Cast, envelope: Envelope): Decoded {
     return dropped;
   }
 
-  let battle: Battle | null;
+  let fought: Fought;
 
   try {
-    battle = battleIn(cast, envelope);
+    fought = battleIn(cast, envelope);
   } catch {
     // The record tells no battle: a decision that its turn did not offer, one too many, or a
     // battle that is over and was not claimed. With other numbers that is expected of a battle
@@ -275,13 +285,16 @@ function reopen(cast: Cast, envelope: Envelope): Decoded {
     return sameRevision ? corrupt : dropped;
   }
 
+  const { journey, battle } = fought;
+  const state: SceneState = { ...initialState, step, routeId, preparationId, journey, clueIds };
+
   if (!battle) {
     return { ok: true, state };
   }
 
   // The battle is shown as far as it was fought. Playing a finished one to its end also grants
   // its clue, as the first time.
-  const fought = settle({
+  const shown = settle({
     ...state,
     step: 'combat',
     seed: journey?.seed ?? seed,
@@ -290,7 +303,7 @@ function reopen(cast: Cast, envelope: Envelope): Decoded {
   });
 
   // A battle found under way waits for the player on the turn it was left at.
-  return { ok: true, state: fought.step === 'combat' ? { ...fought, mode: battleConfig.resumedMode } : fought };
+  return { ok: true, state: shown.step === 'combat' ? { ...shown, mode: battleConfig.resumedMode } : shown };
 }
 
 function restore(cast: Cast, fields: Fields): Decoded {

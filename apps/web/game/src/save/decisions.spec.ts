@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { encode } from './codec';
+import { decode, encode } from './codec';
 import {
   SET_OUT,
   attackOf,
@@ -146,6 +146,27 @@ describe('saves of version 3', () => {
     expect(loaded).toEqual({ ok: true, state: atResult });
     expect(loaded.ok && loaded.state.battle?.result).toEqual(result);
     expect(loaded.ok && loaded.state.journey?.decisions).toEqual([]);
+  });
+
+  it('claims a wait whose battle ends before the party has a turn, and keeps the clues', () => {
+    // Every enemy is quicker than the party, and fells with one blow whoever it strikes.
+    const encounters = cast.chapter.encounters.map((encounter) => ({
+      ...encounter,
+      enemies: encounter.enemies.map((enemy) => ({ ...enemy, attack: 999, speed: 99 })),
+    }));
+    const frail = { ...cast, chapter: { ...cast.chapter, encounters } };
+    const loaded = decode(frail, JSON.stringify({ ...awayBefore, clueIds: ['first-toll'] }));
+
+    expect(loaded).toMatchObject({
+      ok: true,
+      state: {
+        step: 'result',
+        journey: { decisions: [], claimedAt: SET_OUT },
+        battle: { turn: null, result: { outcome: 'defeat' } },
+        clueIds: ['first-toll'],
+      },
+    });
+    expect(loaded.ok && JSON.parse(encode(frail, loaded.state))).toMatchObject({ version: 4, step: 'result' });
   });
 
   it('keeps the loadout of a migrated journey', () => {

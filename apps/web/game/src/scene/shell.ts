@@ -6,7 +6,7 @@ import type { Texts, UiKey } from '../content/texts';
 import { isChapterComplete } from '../expedition';
 
 import type { Cast, SceneState } from './state';
-import { element } from './view';
+import { element } from './dom';
 import { earnedRewards, viewIds } from './views';
 import type { ViewId } from './views';
 

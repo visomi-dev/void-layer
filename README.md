@@ -3,9 +3,10 @@
 Void Layer is a web game: an idle expedition game with MMORPG foundations. The
 player is a soul that arrives in a place gathering lost souls, and sends a party
 up a tower of 100 floors. The player reads a chapter, chooses a route, prepares
-the party, watches an automatic combat and decides what to do next. Offline
-progression is planned: expeditions are meant to continue while the player is
-away. The current prototype runs an expedition in browser memory only.
+the party, fights a turn-based battle and decides what to do next. A battle is
+automatic by default and the player can take control of its turns at any time.
+An expedition has no fixed wait: it stays as it was left while the game is
+closed. The current prototype keeps an expedition in the browser only.
 
 The vision and the decisions for the first prototype are in
 [game design](docs/game-design.md).
@@ -15,8 +16,8 @@ The vision and the decisions for the first prototype are in
 The game is an early prototype.
 
 - `apps/web/game` is built with Pixora on PixiJS and served at `/play/`. It has
-  a first playable scene: choose a route and a preparation, watch an automatic
-  combat and get a result. The figures are mock values and the text is
+  a first playable scene: choose a route and a preparation, fight a turn-based
+  battle, automatic unless the player takes control, and get a result. The figures are mock values and the text is
   provisional.
 - The rest of the repository is the runtime inherited from Visomi Stack: public
   site, authentication, account application, API, realtime, worker and

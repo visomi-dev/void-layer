@@ -32,19 +32,37 @@ export async function reopenLongAfter(page: Page) {
   return startedAt;
 }
 
-/**
- * Reopens the game on the first turn of the battle under way, as if it had been closed right
- * after setting out: the turns decided so far are taken off the saved journey and the page
- * reopened on it. A reopened battle waits on its turn, so what follows starts from a known one,
- * however many turns the party had taken by itself before the test could act.
- */
-export async function reopenOnFirstTurn(page: Page) {
-  await page.evaluate((key) => {
-    const saved = JSON.parse(localStorage.getItem(key) ?? '') as { journey: { decisions: unknown[] } };
+type SavedBattle = {
+  step: string;
+  seed: number | null;
+  journey: { decisions: unknown[]; claimedAt: number | null };
+  clueIds: string[];
+};
 
-    saved.journey.decisions = [];
-    localStorage.setItem(key, JSON.stringify(saved));
-  }, saveKey);
+/**
+ * Reopens the game on the first turn of the expedition that just set out, as if it had been
+ * closed at that moment: the saved game is put back to the battle nobody has fought yet, with
+ * the clues held before setting out, and the page reopened on it.
+ *
+ * A battle starts by itself and plays on a timer, so a test cannot count on acting before any
+ * given turn, or before the end. This does not depend on how far the battle went meanwhile, not
+ * even on whether it is over; and a reopened battle waits on its turn for as long as it takes,
+ * so everything after this call starts from a known turn and is not timed.
+ */
+export async function reopenOnFirstTurn(page: Page, clueIds: readonly string[] = []) {
+  await page.evaluate(
+    ([key, held]) => {
+      const saved = JSON.parse(localStorage.getItem(key) ?? '') as SavedBattle;
+
+      saved.step = 'combat';
+      saved.seed = null;
+      saved.journey.decisions = [];
+      saved.journey.claimedAt = null;
+      saved.clueIds = [...held];
+      localStorage.setItem(key, JSON.stringify(saved));
+    },
+    [saveKey, clueIds] as const,
+  );
 
   await page.reload();
 }

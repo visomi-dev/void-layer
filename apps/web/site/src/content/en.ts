@@ -24,14 +24,14 @@ export const en = {
   repoDocs: 'Repository guides',
   apiGuide: 'API and authentication guide',
   home: {
-    title: 'Void Layer: a story-driven RPG with automatic combat',
+    title: 'Void Layer: a story-driven RPG with turn-based combat',
     description:
-      'A story-driven browser RPG. Choose the route, ready your party, and watch them fight for you. Play the first scene with no download or sign-up.',
+      'A story-driven browser RPG. Choose the route, ready your party, and fight in turns or let them fight for you. Play the first scene with no download or sign-up.',
     sectionsLabel: 'Sections',
     sections: ['The game', 'Races', 'What’s next'],
     headline: 'You are reborn before a hundred-floor tower',
     intro:
-      'Void Layer is a story-driven RPG for your browser. Choose the route, ready your party, and watch them fight for you.',
+      'Void Layer is a story-driven RPG for your browser. Choose the route, ready your party, and fight turn by turn, or let them fight for you.',
     cta: 'Play the first scene',
     note: 'Early prototype, text only for now. No download, no sign-up.',
     ideaTitle: 'Like reading a novel, with you inside it',
@@ -45,8 +45,8 @@ export const en = {
       ],
       ['Ready your party', 'Last longer, hit harder, or guard better. There is only time for one.'],
       [
-        'Come back for the fight',
-        'The expedition takes time and goes on even if you close the game. When you return, you watch the fight play out by itself. If your party holds, it brings back an item, a clue, and another decision.',
+        'Step into the fight',
+        'Your party fights on its own, turn by turn, and you can take control whenever you like. If it holds, it brings back an item, a clue, and another decision. If you leave, the expedition goes on until you return.',
       ],
     ],
     racesTitle: ['You arrive as a soul.', 'You choose who to be.'],
@@ -92,7 +92,7 @@ export const en = {
       'The first scene, with two routes',
       'One preparation to choose before you leave',
       'Expeditions that go on after you close the game',
-      'Automatic combat',
+      'Turn-based combat, automatic or manual',
       'Your progress, saved in your browser',
     ],
     laterTitle: 'Coming later',

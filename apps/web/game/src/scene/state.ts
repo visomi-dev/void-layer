@@ -112,6 +112,17 @@ export function battleOf(cast: Cast, journey: Journey): Battle {
   return battle;
 }
 
+/**
+ * The journey once the turns it records are fought, with its battle. A battle that those turns
+ * end claims the journey at `now`, in the same step, so its outcome is due once. That also holds
+ * for a battle that ends before the party has a turn: there is nothing for it to wait on.
+ */
+export function fightOn(cast: Cast, journey: Journey, now: number): { journey: Journey; battle: Battle } {
+  const battle = playExpedition(expeditionOf(cast, journey), journey.decisions, false);
+
+  return { journey: battle.result ? claim(journey, now).journey : journey, battle };
+}
+
 /** Events that share a tick belong to one action and are played back together. */
 function afterNextTick(events: readonly CombatEvent[], played: number): number {
   const tick = events[played]?.tick;
@@ -154,14 +165,13 @@ function setOut(state: SceneState, { preparationId, loadout, seed, now }: Action
     return state;
   }
 
-  const journey = start({ routeId: state.routeId, preparationId, loadout }, seed, now);
+  const set = fightOn(cast, start({ routeId: state.routeId, preparationId, loadout }, seed, now), now);
 
   return {
     ...state,
+    ...set,
     step: 'combat',
     preparationId,
-    journey,
-    battle: battleOf(cast, journey),
     seed,
     played: 0,
     mode: battleConfig.startingMode,
@@ -179,12 +189,10 @@ function record(state: SceneState, decision: Decision, now: number, cast: Cast):
   }
 
   try {
-    const decided = decide(state.journey, decision);
-    const battle = playExpedition(expeditionOf(cast, decided), decided.decisions, false);
-    const journey = battle.result ? claim(decided, now).journey : decided;
+    const fought = fightOn(cast, decide(state.journey, decision), now);
 
     // The action just decided is shown at once.
-    return playTo({ ...state, journey, battle }, afterNextTick(battle.events, state.played));
+    return playTo({ ...state, ...fought }, afterNextTick(fought.battle.events, state.played));
   } catch {
     return state;
   }

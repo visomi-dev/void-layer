@@ -263,6 +263,13 @@ h2:focus {
   outline: none;
 }
 
+/* Who fights: the way in use is the pressed button, told apart by more than its colour. */
+button[aria-pressed='true'] {
+  border-width: 2px;
+  border-color: #caafff;
+  font-weight: 600;
+}
+
 /* A skill says under its name who it acts on. */
 .turn-choices button {
   display: grid;

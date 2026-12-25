@@ -23,7 +23,6 @@ const languages = [
       combat: 'The expedition',
       takeControl: 'Take control',
       automatic: 'Automatic',
-      skip: 'Skip to the outcome',
       anyTurn: 'choose an action',
       elfTurn: 'The Elf: choose an action',
       travellerTurn: 'The Traveller: choose an action',
@@ -71,7 +70,6 @@ const languages = [
       combat: 'La expedición',
       takeControl: 'Tomar el control',
       automatic: 'Automático',
-      skip: 'Saltar al desenlace',
       anyTurn: 'elige una acción',
       elfTurn: 'El Elfo: elige una acción',
       travellerTurn: 'El Viajero: elige una acción',
@@ -276,15 +274,7 @@ for (const { locale, lang, text } of languages) {
         await tabTo(page, 'button', text.depart, 'Enter');
 
         // There is no wait: the party meets its first encounter at once. The battle starts in
-        // automatic, runs by itself and ends in a few seconds.
-        await expectStep(page, text.combat);
-
-        await expect(page.getByRole('button', { name: text.takeControl })).toBeVisible();
-
-        await expect(page.getByRole('button', { name: text.automatic })).toBeHidden();
-
-        await expect(page.getByRole('button', { name: text.skip })).toBeVisible();
-
+        // automatic and runs by itself to its end, so nothing is expected of it on the way.
         await expectStep(page, text.result, 15_000);
 
         await expect(status).toHaveText(text.victory);
@@ -318,14 +308,8 @@ for (const { locale, lang, text } of languages) {
 
         await tabTo(page, 'button', text.depart, 'Enter');
 
-        await expectStep(page, text.combat);
-
-        // This battle is not watched: skipping leaves the rest of it to the party.
-        await tabTo(page, 'button', text.takeControl);
-
-        await tabTo(page, 'button', text.skip, 'Enter');
-
-        await expectStep(page, text.result);
+        // This battle is not watched either: the party fights it by itself.
+        await expectStep(page, text.result, 15_000);
 
         await expect(status).toHaveText(text.victory);
 
@@ -358,9 +342,11 @@ for (const { locale, lang, text } of languages) {
       });
 
       test.describe('with a touch screen', () => {
-        test.use({ hasTouch: true });
+        // The turns are the subject here, not the picture: without the lunge of each attack a
+        // battle draws about one frame a tick (see the note in save.spec.ts).
+        test.use({ hasTouch: true, reducedMotion: 'reduce' });
 
-        test('takes control of a battle and hands it back', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+        test('chooses the turns of a battle and hands it back', { tag: ['@game', '@gateway'] }, async ({ page }) => {
           const errors = collectErrors(page);
           const status = page.getByRole('status');
           const turn = (name: string) => page.getByRole('heading', { name, level: 3 });
@@ -386,26 +372,20 @@ for (const { locale, lang, text } of languages) {
 
           await page.getByRole('button', { name: text.depart }).tap();
 
-          await expectStep(page, text.combat);
-
-          // The battle starts by itself. Taking control stops it on the next turn of the party,
-          // whichever that is by now; the turn is announced and takes the focus.
-          await choice(text.takeControl).tap();
-
-          await expect(turn(text.anyTurn)).toBeFocused();
-
-          await expect(status).toContainText(text.anyTurn);
-
-          await expect(choice(text.takeControl)).toBeHidden();
-
-          await expect(choice(text.automatic)).toBeVisible();
-
-          // From the first turn on, so that the choices below are the same on every run.
+          // The battle starts by itself, on a timer that no step here may have to beat. It is
+          // taken up from its first turn, as a game closed on setting out: in the hands of the
+          // player, where it waits, and the page says which of the two ways to fight is in use.
           await reopenOnFirstTurn(page);
+
+          await expect(page.getByRole('heading', { name: text.combat, level: 2 })).toBeVisible();
 
           await expect(turn(text.elfTurn)).toBeVisible();
 
           await expect(status).toContainText(text.elfTurn);
+
+          await expect(choice(text.takeControl)).toHaveAttribute('aria-pressed', 'true');
+
+          await expect(choice(text.automatic)).toHaveAttribute('aria-pressed', 'false');
 
           // Every choice is a native button, large enough for a finger.
           const box = await choice(text.attackGoblin).boundingBox();
@@ -443,11 +423,8 @@ for (const { locale, lang, text } of languages) {
             journey: { decisions, claimedAt: null },
           });
 
-          // Back to automatic: the button that was pressed gives way to the other one, and the
-          // party finishes the battle by itself.
+          // Back to automatic: the party finishes the battle by itself.
           await choice(text.automatic).tap();
-
-          await expect(choice(text.takeControl)).toBeFocused();
 
           await expectStep(page, text.result, 15_000);
 
@@ -485,6 +462,70 @@ for (const { locale, lang, text } of languages) {
 
           expect(errors).toEqual([]);
         });
+
+        test(
+          'takes control of a battle that is playing by itself',
+          { tag: ['@game', '@gateway'] },
+          async ({ page }) => {
+            const errors = collectErrors(page);
+            const turn = page.getByRole('heading', { name: text.anyTurn, level: 3 });
+            const choices = page.getByRole('group', { name: text.anyTurn }).getByRole('button');
+            const takeControl = page.getByRole('button', { name: text.takeControl, exact: true });
+            const automatic = page.getByRole('button', { name: text.automatic, exact: true });
+
+            // With seed 12 and the preselected preparation, the battle of the Bell Gallery lasts
+            // 26 ticks when nobody steers it: 7.8 s at 300 ms a tick, the longest of seeds 1 to 15.
+            // The party has a turn from tick 1 and one in every round after it.
+            await page.goto('/play/?seed=12');
+
+            await page.getByRole('button', { name: text.begin }).tap();
+
+            await page.getByRole('radio', { name: text.riskyRoute, exact: true }).check();
+
+            await page.getByRole('button', { name: text.chooseRoute }).tap();
+
+            await page.getByRole('button', { name: text.depart }).tap();
+
+            // The one step that the battle does not wait for: it is the first thing done after
+            // setting out, with those seconds to spare. Everything after it waits for the player.
+            await takeControl.tap();
+
+            // The battle stops on the next turn of the party, whichever that is by now.
+            await expect(turn).toBeFocused();
+
+            await expect(takeControl).toHaveAttribute('aria-pressed', 'true');
+
+            await expect(automatic).toHaveAttribute('aria-pressed', 'false');
+
+            // In the hands of the player nothing moves: three ticks later the health, the last
+            // action and the turn are the same. The pause runs in the page and waits for nothing.
+            const shown = () => page.evaluate(() => document.querySelector('#step')?.textContent);
+            const waiting = await shown();
+
+            await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 900)));
+
+            const later = await shown();
+
+            expect(later).toBe(waiting);
+
+            await expect(turn).toBeVisible();
+
+            // By touch: the first thing that the turn offers. It is recorded as chosen by the player.
+            await choices.first().tap();
+
+            const saved = await page.evaluate((key) => localStorage.getItem(key), saveKey);
+            const { journey } = JSON.parse(saved ?? '{}') as { journey: { decisions: unknown[] } };
+
+            expect(journey.decisions.filter((decision) => decision !== 'auto')).toHaveLength(1);
+
+            // Handed back, the party fights on by itself to the end, whichever it is after that choice.
+            await automatic.tap();
+
+            await expectStep(page, text.result, 20_000);
+
+            expect(errors).toEqual([]);
+          },
+        );
       });
     });
   });
@@ -514,10 +555,15 @@ test.describe('without a renderer', () => {
 
     await page.getByRole('button', { name: 'Set out' }).click();
 
-    await expect(page.getByRole('heading', { name: 'The expedition', level: 2 })).toBeFocused();
+    // Taken up from its first turn the battle waits, so reading it is not timed.
+    await reopenOnFirstTurn(page);
 
-    // Health is readable as text while the combat steps on its own.
+    await expect(page.getByRole('heading', { name: 'The expedition', level: 2 })).toBeVisible();
+
+    // Health is readable as text, and the battle then steps on its own to its end.
     await expect(page.getByRole('list', { name: 'Your party' }).getByRole('listitem')).toHaveCount(2);
+
+    await page.getByRole('button', { name: 'Automatic', exact: true }).click();
 
     await expect(page.getByRole('heading', { name: 'Aftermath', level: 2 })).toBeFocused({ timeout: 15_000 });
 

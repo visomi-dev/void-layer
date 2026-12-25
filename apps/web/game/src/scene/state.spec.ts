@@ -257,6 +257,27 @@ describe('setting out', () => {
       clueIds: ['mark'],
     });
   });
+
+  it('claims on setting out a battle that ends before the party has a turn', () => {
+    // One blow fells this party, and its enemy is the quicker of the two.
+    const frail = { ...cast, party: [{ ...hero, maxHealth: 1, speed: 1 }] };
+    const lost = [
+      { type: 'begin' } as const,
+      { type: 'choose-route', routeId: 'high' } as const,
+      { type: 'depart', preparationId: null, loadout: [], seed: 7, now: SET_OUT } as const,
+    ].reduce<SceneState>((state, action) => reduce(state, action, frail), initialState);
+
+    // There is no turn to wait on, so the outcome is due at once and is then played back.
+    expect(lost).toMatchObject({
+      step: 'combat',
+      played: 0,
+      journey: { decisions: [], claimedAt: SET_OUT },
+      battle: { turn: null, result: { outcome: 'defeat' } },
+    });
+    expect(isPlaying(lost)).toBe(true);
+    expect(reduce(reduce(lost, takeControl, frail), skip, frail)).toMatchObject({ step: 'result', clueIds: [] });
+    expect(settle(lost)).toMatchObject({ step: 'result', journey: lost.journey });
+  });
 });
 
 describe('a battle the party fights by itself', () => {

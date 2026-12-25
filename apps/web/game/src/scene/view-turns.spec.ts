@@ -6,7 +6,7 @@ import { fill, texts } from '../content/texts';
 import type { PartyLoadout } from '../expedition';
 import type { Locale } from '../messages';
 
-import { combatSnapshot, initialState, isPlaying } from './state';
+import { combatSnapshot, initialState, isPlaying, reduce as reduceWith } from './state';
 import type { SceneAction, SceneState } from './state';
 import { createView } from './view';
 import type { Intent } from './view';
@@ -14,6 +14,18 @@ import { cast, loadout, advance, reduce } from './view.fixture';
 
 function ignore() {
   return undefined;
+}
+
+/** A battle that waits on its first turn, as a tab finds the one another tab saved. */
+function waiting(routeId: string): SceneState {
+  const fighting = [
+    { type: 'begin' } as const,
+    { type: 'choose-route', routeId } as const,
+    { type: 'depart', preparationId: null, loadout: [], seed: 2, now: 1000 } as const,
+    advance,
+  ].reduce(reduce, initialState);
+
+  return { ...fighting, mode: 'manual' };
 }
 
 describe('turns on the combat step', () => {
@@ -53,7 +65,7 @@ describe('turns on the combat step', () => {
   ];
 
   /** The safe route with seed 2, where the Elf acts first on two enemies, driven as the page drives it. */
-  function fight(locale: Locale, carried: PartyLoadout = taken) {
+  function fight(locale: Locale, carried: PartyLoadout = taken, preparationId: string | null = 'bind-wounds') {
     document.body.innerHTML = '<p id="status"></p><section id="step"></section><footer id="controls" hidden></footer>';
 
     const [status, step, controls] = ['status', 'step', 'controls'].map((id) =>
@@ -98,7 +110,7 @@ describe('turns on the combat step', () => {
 
     // The first render of a page leaves focus alone; the steps after it are rendered as they come.
     paint();
-    apply({ type: 'depart', preparationId: 'bind-wounds', loadout: carried, seed: 2, now: 1000 });
+    apply({ type: 'depart', preparationId, loadout: carried, seed: 2, now: 1000 });
 
     return {
       step,
@@ -114,13 +126,18 @@ describe('turns on the combat step', () => {
       },
       tick: () => apply(advance),
       buttons: () => visible().map(({ firstChild }) => firstChild?.textContent),
+      /** The way of fighting that the page states as the one in use. */
+      pressed: () =>
+        visible()
+          .filter((node) => node.getAttribute('aria-pressed') === 'true')
+          .map((node) => node.textContent),
       turn: () => step.querySelector<HTMLElement>('.turn')!,
       choices: () => [...step.querySelectorAll('.turn-choices button')],
       heading: () => step.querySelector<HTMLElement>('.turn h3')!,
     };
   }
 
-  it.each<Locale>(['en', 'es'])('starts in automatic in %s: one button takes control, and nothing waits', (locale) => {
+  it.each<Locale>(['en', 'es'])('starts in automatic in %s: a button takes control, and nothing waits', (locale) => {
     const text = labels[locale];
     const game = fight(locale);
 
@@ -128,7 +145,10 @@ describe('turns on the combat step', () => {
     expect(game.step.dataset['step']).toBe('combat');
     expect(game.step.querySelector('progress, .time-left')).toBeNull();
     expect(document.activeElement).toBe(game.step.querySelector('h2'));
-    expect(game.buttons()).toEqual([text.takeControl, text.skip]);
+    // Both ways of fighting are on the page, and the one in use is the pressed one.
+    expect(game.buttons()).toEqual([text.automatic, text.takeControl, text.skip]);
+    expect(game.pressed()).toEqual([text.automatic]);
+    expect(game.step.querySelectorAll('[aria-pressed="false"]')).toHaveLength(1);
     expect(game.turn().hidden).toBe(true);
     expect(game.choices()).toEqual([]);
     expect([...game.step.querySelectorAll('button')].every((node) => node.type === 'button')).toBe(true);
@@ -153,7 +173,8 @@ describe('turns on the combat step', () => {
 
       // The encounter is still to be shown: the turn section says so and holds the focus meanwhile.
       expect(game.intents).toEqual([{ type: 'set-mode', mode: 'manual' }]);
-      expect(game.buttons()).toEqual([text.automatic, text.skip]);
+      expect(game.buttons()).toEqual([text.automatic, text.takeControl, text.skip]);
+      expect(game.pressed()).toEqual([text.takeControl]);
       expect(game.turn().hidden).toBe(false);
       expect(game.heading().textContent).toBe(text.waiting);
       expect(game.choices()).toEqual([]);
@@ -204,6 +225,7 @@ describe('turns on the combat step', () => {
       expect(game.buttons()).toEqual([
         ...game.choices().map(({ firstChild }) => firstChild?.textContent),
         text.automatic,
+        text.takeControl,
         text.skip,
       ]);
       expect(game.buttons()).toEqual(expect.arrayContaining([text.guard, text.strike]));
@@ -248,17 +270,25 @@ describe('turns on the combat step', () => {
     game.run();
     game.press(text.attacks[0]);
     game.run();
+
+    const told = game.status.textContent;
+
     game.press(text.automatic);
 
     expect(game.intents.at(-1)).toEqual({ type: 'set-mode', mode: 'auto' });
-    expect(game.buttons()).toEqual([text.takeControl, text.skip]);
+    expect(game.buttons()).toEqual([text.automatic, text.takeControl, text.skip]);
+    expect(game.pressed()).toEqual([text.automatic]);
     expect(game.turn().hidden).toBe(true);
-    // The button that was pressed is gone; the one that replaces it has the focus.
-    expect((document.activeElement as HTMLElement).textContent).toBe(text.takeControl);
+    // The button that was pressed stays where it is, and keeps the focus.
+    expect((document.activeElement as HTMLElement).textContent).toBe(text.automatic);
+    // The encounter was announced when it started: handing the battle back does not say it again.
+    expect(told).not.toMatch(text.opening);
+    expect(game.status.textContent).toBe(told);
 
     game.tick();
 
     expect(game.state().journey?.decisions.at(-1)).toBe('auto');
+    expect(game.status.textContent).toBe(told);
 
     game.press(text.takeControl);
     game.run();
@@ -313,6 +343,98 @@ describe('turns on the combat step', () => {
     expect(step.querySelectorAll('.turn-choices button')).toHaveLength(2);
     expect(document.activeElement).toBe(document.body);
     expect(status.textContent).toBe('Ahead: strays on the stair. The Elf: choose an action');
+  });
+
+  it('builds the choices again for a turn of another journey that waits on the same tick', () => {
+    document.body.innerHTML = '<p id="status"></p><section id="step"></section><footer id="controls" hidden></footer>';
+
+    const [status, step, controls] = ['status', 'step', 'controls'].map((id) =>
+      document.querySelector<HTMLElement>(`#${id}`)!,
+    );
+    const view = createView({ step, status, controls, texts: texts.en, chapter: firstScene, cast, onIntent: ignore });
+    const [stair, gallery] = [waiting('ash-stair'), waiting('bell-gallery')];
+    const choices = () => [...step.querySelectorAll('.turn-choices button')].map((node) => node.textContent);
+
+    view.render(stair, combatSnapshot(cast, stair));
+
+    expect(choices()).toEqual(['Attack Stray soul', 'Attack Stair goblin']);
+
+    view.render(gallery, combatSnapshot(cast, gallery));
+
+    // The same member on the same tick, and another turn all the same.
+    expect(gallery.battle?.turn).toMatchObject({ actorId: 'elf', tick: stair.battle?.turn?.tick });
+    expect(choices()).toEqual(['Attack Gallery sentry']);
+  });
+
+  it('tells the encounter before what its enemies did, when they act before the party', () => {
+    document.body.innerHTML = '<p id="status"></p><section id="step"></section><footer id="controls" hidden></footer>';
+
+    const [status, step, controls] = ['status', 'step', 'controls'].map((id) =>
+      document.querySelector<HTMLElement>(`#${id}`)!,
+    );
+    // The shipped scene with enemies quicker than anyone in the party.
+    const encounters = firstScene.encounters.map((encounter) => ({
+      ...encounter,
+      enemies: encounter.enemies.map((enemy) => ({ ...enemy, speed: 99 })),
+    }));
+    const quick = { ...cast, chapter: { ...firstScene, encounters } };
+    const view = createView({
+      step,
+      status,
+      controls,
+      texts: texts.en,
+      chapter: firstScene,
+      cast: quick,
+      onIntent: ignore,
+    });
+    let state: SceneState = [
+      { type: 'begin' } as const,
+      { type: 'choose-route', routeId: 'ash-stair' } as const,
+      { type: 'depart', preparationId: 'bind-wounds', loadout: [], seed: 2, now: 1000 } as const,
+      { type: 'set-mode', mode: 'manual' } as const,
+    ].reduce((before, action) => reduceWith(before, action, quick), initialState);
+
+    view.render(state, combatSnapshot(quick, state));
+
+    while (isPlaying(state)) {
+      state = reduceWith(state, advance, quick);
+      view.render(state, combatSnapshot(quick, state));
+    }
+
+    expect(combatSnapshot(quick, state).sinceParty.length).toBeGreaterThan(0);
+    expect(status.textContent).toMatch(
+      /^Ahead: strays on the stair\. (Stray soul|Stair goblin) strikes .+ strikes .+ choose an action$/,
+    );
+  });
+
+  it.each<Locale>(['en', 'es'])('does not call a battle that the player steered nothing clever, in %s', (locale) => {
+    const text = labels[locale];
+    const reason = texts[locale].reasons['party-outlasted'];
+    const paragraphs = (game: ReturnType<typeof fight>) =>
+      [...game.step.querySelectorAll(':scope > p')].map((node) => node.textContent);
+    // Nothing prepared and nothing taken: the party simply outlasts the strays of the safe route.
+    const [alone, steered] = [fight(locale, [], null), fight(locale, [], null)];
+
+    alone.press(text.skip);
+    steered.press(text.takeControl);
+    steered.run();
+    steered.press(text.attacks[0]);
+    steered.press(text.skip);
+
+    expect(alone.state().battle?.result).toMatchObject({ outcome: 'victory', reasons: ['party-outlasted'] });
+    expect(steered.state().battle?.result).toMatchObject({ outcome: 'victory', reasons: ['party-outlasted'] });
+    expect(steered.step.dataset['step']).toBe('result');
+    expect(paragraphs(steered)).not.toContain(reason);
+  });
+
+  it.each<Locale>(['en', 'es'])('still says so in %s of a party that fought by itself', (locale) => {
+    const game = fight(locale, [], null);
+
+    game.press(labels[locale].skip);
+
+    expect([...game.step.querySelectorAll(':scope > p')].map((node) => node.textContent)).toContain(
+      texts[locale].reasons['party-outlasted'],
+    );
   });
 
   it.each<[Locale, string]>([

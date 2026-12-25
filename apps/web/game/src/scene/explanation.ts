@@ -155,6 +155,21 @@ function memberEffects(
   ];
 }
 
+/** Whether the party fought every turn by itself: only then can the battle be told as its own doing. */
+function foughtAlone(journey: Journey): boolean {
+  return journey.decisions.every((decision) => decision === 'auto');
+}
+
+/**
+ * The reasons of a result to tell after this journey. "Nothing clever" is said of a party that
+ * fought by itself; after turns the player chose it would judge those choices, so it is left out.
+ */
+export function reasonsToTell(journey: Journey | null, result: ExpeditionResult): readonly OutcomeReason[] {
+  return journey && !foughtAlone(journey)
+    ? result.reasons.filter((reason) => reason !== 'party-outlasted')
+    : result.reasons;
+}
+
 /** `null` when nothing was taken: there is nothing to explain then. */
 export function explainLoadout(cast: Cast, journey: Journey, result: ExpeditionResult): LoadoutExplanation | null {
   const effects = journey.loadout.flatMap((member) => memberEffects(cast, member, result.events));
@@ -165,9 +180,7 @@ export function explainLoadout(cast: Cast, journey: Journey, result: ExpeditionR
 
   return {
     effects,
-    without: journey.decisions.every((decision) => decision === 'auto')
-      ? simulateExpedition(expeditionOf(cast, { ...journey, loadout: [] })).outcome
-      : null,
+    without: foughtAlone(journey) ? simulateExpedition(expeditionOf(cast, { ...journey, loadout: [] })).outcome : null,
     reasons: result.reasons.filter((reason) => !emptyHanded.includes(reason)),
   };
 }

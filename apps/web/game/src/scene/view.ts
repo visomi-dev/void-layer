@@ -4,21 +4,21 @@
 import { fill } from '../content/texts';
 import type { Texts, UiKey } from '../content/texts';
 import { MAX_EQUIPMENT, MAX_SKILLS, assignLoadout, isPartyLoadout } from '../expedition';
-import type { Chapter, Decision, PartyLoadout, Turn } from '../expedition';
+import type { Chapter, PartyLoadout } from '../expedition';
 
-import { explainLoadout } from './explanation';
+import { createCombatView } from './combat-view';
+import type { CombatIntent } from './combat-view';
+import { button, element } from './dom';
+import { explainLoadout, reasonsToTell } from './explanation';
 import type { LoadoutEffect } from './explanation';
-import { sameRoster, turnToChoose } from './state';
-import type { ActionEvent, Cast, CombatSnapshot, Mode, SceneState, Standing } from './state';
+import type { Cast, CombatSnapshot, SceneState } from './state';
 
 /** What the player asked for. The caller turns an intent into a state action. */
 export type Intent =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
   | { readonly type: 'depart'; readonly preparationId: string | null; readonly loadout: PartyLoadout }
-  | { readonly type: 'decide'; readonly decision: Exclude<Decision, 'auto'> }
-  | { readonly type: 'set-mode'; readonly mode: Mode }
-  | { readonly type: 'skip' }
+  | CombatIntent
   | { readonly type: 'return' }
   | { readonly type: 'start-over' };
 
@@ -66,24 +66,6 @@ const verdictKeys = {
   'defeat-defeat': 'loadoutNotEnough',
   'defeat-victory': 'loadoutCostly',
 } as const satisfies Record<string, UiKey>;
-
-export function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = '', className = '') {
-  const node = document.createElement(tag);
-
-  node.textContent = text;
-  node.className = className;
-
-  return node;
-}
-
-function button(label: string, onClick: () => void, className = '') {
-  const node = element('button', label, className);
-
-  node.type = 'button';
-  node.addEventListener('click', onClick);
-
-  return node;
-}
 
 /**
  * A native radio group with a submit button, which is the last child of the form. Each radio
@@ -136,21 +118,7 @@ function choiceForm(
 export function createView({ step, status, controls, texts, chapter, cast, onIntent }: ViewOptions) {
   const { ui } = texts;
   let shown: SceneState['step'] | null = null;
-  let healths = new Map<string, HTMLElement>();
-  let action: HTMLElement | null = null;
-  /** The controls of the combat that outlive a turn. `turnTick` is the turn its choices were built for. */
-  let fight: {
-    readonly turn: HTMLElement;
-    readonly turnHeading: HTMLElement;
-    readonly choices: HTMLElement;
-    readonly takeControl: HTMLButtonElement;
-    readonly automatic: HTMLButtonElement;
-    turnTick: number | null;
-  } | null = null;
-
-  function healthText(target: Standing) {
-    return target.health > 0 ? fill(ui.health, { health: target.health, max: target.maxHealth }) : ui.fallen;
-  }
+  const combat = createCombatView({ step, texts, cast, onIntent });
 
   function intro() {
     const chapterTexts = texts.chapters[chapter.id];
@@ -281,93 +249,6 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     return group;
   }
 
-  function standings(heading: string, side: Standing['side'], snapshot: CombatSnapshot) {
-    const group = element('div', '', 'standings');
-    const title = element('h3', heading);
-    const list = element('ul');
-
-    title.id = `standings-${side}`;
-    list.setAttribute('aria-labelledby', title.id);
-
-    for (const target of snapshot.standings.filter((candidate) => candidate.side === side)) {
-      const item = element('li');
-      const health = element('span', healthText(target), 'health');
-
-      // An attack on this target is described by it.
-      health.id = `health-${target.id}`;
-      healths.set(target.id, health);
-      item.append(element('span', texts.combatants[target.id]), health);
-      list.append(item);
-    }
-
-    group.append(title, list);
-
-    return group;
-  }
-
-  /**
-   * The lists and the last action, then the turn of the player and the two ways to fight.
-   * `updateCombat` fills the turn in and shows whichever of the two buttons applies.
-   */
-  function combat(snapshot: CombatSnapshot) {
-    const turn = element('section', '', 'turn');
-    const turnHeading = element('h3');
-    const choices = element('div', '', 'turn-choices');
-    const takeControl = button(ui.takeControl, () => onIntent({ type: 'set-mode', mode: 'manual' }));
-    const automatic = button(ui.automatic, () => onIntent({ type: 'set-mode', mode: 'auto' }));
-
-    healths = new Map();
-    action = element('p', '', 'action');
-    // The heading takes focus on each turn and names the choices under it.
-    turnHeading.id = 'turn-heading';
-    turnHeading.tabIndex = -1;
-    choices.setAttribute('role', 'group');
-    choices.setAttribute('aria-labelledby', turnHeading.id);
-    turn.append(turnHeading, choices);
-    fight = { turn, turnHeading, choices, takeControl, automatic, turnTick: null };
-
-    return [
-      element('h2', ui.combatHeading),
-      element('p', ui.combatHint),
-      standings(ui.party, 'party', snapshot),
-      standings(ui.enemies, 'enemy', snapshot),
-      action,
-      turn,
-      takeControl,
-      automatic,
-      button(ui.skip, () => onIntent({ type: 'skip' })),
-    ];
-  }
-
-  /** One native button for each thing the turn offers: an attack on each enemy standing, then each usable skill. */
-  function turnChoices({ actorId, targetIds, skillIds }: Turn) {
-    const attacks = targetIds.map((targetId) => {
-      const node = button(fill(ui.attackTarget, { target: texts.combatants[targetId] }), () =>
-        onIntent({ type: 'decide', decision: { actorId, action: 'attack', targetId } }),
-      );
-
-      node.setAttribute('aria-describedby', `health-${targetId}`);
-
-      return node;
-    });
-    const skills = skillIds.map((skillId) => {
-      const node = button('', () => onIntent({ type: 'decide', decision: { actorId, action: 'skill', skillId } }));
-      const name = element('span', texts.skills[skillId].name, 'choice-name');
-      const details = element('span', texts.skills[skillId].description, 'choice-details');
-
-      // Named by the skill and described by what it does: who it acts on is not chosen.
-      name.id = `turn-skill-${skillId}-name`;
-      details.id = `turn-skill-${skillId}-details`;
-      node.setAttribute('aria-labelledby', name.id);
-      node.setAttribute('aria-describedby', details.id);
-      node.append(name, details);
-
-      return node;
-    });
-
-    return [...attacks, ...skills];
-  }
-
   function reward(state: SceneState) {
     const earned = state.battle?.result?.reward;
 
@@ -398,7 +279,9 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
     const explanation = state.journey && outcome ? explainLoadout(cast, state.journey, outcome) : null;
 
     if (!explanation || !outcome) {
-      return (outcome?.reasons ?? []).map((reason) => element('p', texts.reasons[reason]));
+      const told = outcome ? reasonsToTell(state.journey, outcome) : [];
+
+      return told.map((reason) => element('p', texts.reasons[reason]));
     }
 
     const heading = element('h3', ui.loadoutHeading);
@@ -490,7 +373,7 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
         return preparation(state);
       }
       case 'combat': {
-        return combat(snapshot);
+        return combat.build(snapshot);
       }
       case 'result': {
         return result(state);
@@ -504,116 +387,7 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       return state.battle?.result?.outcome === 'victory' ? ui.victory : ui.defeat;
     }
 
-    if (state.step !== 'combat' || snapshot.encounterId === null) {
-      return '';
-    }
-
-    if (snapshot.ended) {
-      return snapshot.ended === 'won' ? ui.encounterWon : ui.encounterLost;
-    }
-
-    const encounter = fill(ui.encounter, { encounter: texts.encounters[snapshot.encounterId] });
-    const opening = snapshot.ambush ? `${encounter} ${ui.ambush}` : encounter;
-
-    if (state.mode === 'auto') {
-      return opening;
-    }
-
-    const turn = turnToChoose(state);
-
-    // Between two turns of the player the actions are told together, once the next turn is there.
-    if (!turn) {
-      return null;
-    }
-
-    // What happened since the party last acted, or the encounter when nobody has, and whose turn it is.
-    const told = snapshot.sinceParty.length > 0 ? snapshot.sinceParty.map(actionText).join(' ') : opening;
-
-    return `${told} ${fill(ui.turnHeading, { actor: texts.combatants[turn.actorId] })}`;
-  }
-
-  /** One sentence for each event of a turn. */
-  function actionText(event: ActionEvent) {
-    const target = texts.combatants[event.targetId];
-
-    switch (event.type) {
-      case 'attack': {
-        const actor = texts.combatants[event.actorId];
-
-        return fill(event.critical ? ui.criticalAttack : ui.attack, { actor, target, damage: event.damage });
-      }
-      case 'skill-used': {
-        const actor = texts.combatants[event.actorId];
-
-        return fill(ui.skillUsed, { actor, skill: texts.skills[event.skillId].name, target });
-      }
-      case 'healed': {
-        return fill(ui.healed, { target, amount: event.amount });
-      }
-      case 'warded': {
-        return fill(ui.warded, { item: texts.equipment[event.equipmentId].name, target });
-      }
-    }
-  }
-
-  /**
-   * Shows the turn that waits for the player, or that the others act, and the button that
-   * changes who fights. Focus follows what was taken away: a new turn moves it to the heading
-   * of the turn, and a button that was pressed and is gone hands it to what replaces it.
-   */
-  function updateTurn(state: SceneState, moveFocus: boolean) {
-    const { turn, turnHeading, choices, takeControl, automatic } = fight!;
-    const manual = state.mode === 'manual';
-    const next = turnToChoose(state);
-    const tick = next?.tick ?? null;
-    const held = document.activeElement;
-    const lost = choices.contains(held) || (manual ? held === takeControl : held === automatic);
-
-    if (tick !== fight!.turnTick) {
-      fight!.turnTick = tick;
-      choices.replaceChildren(...(next ? turnChoices(next) : []));
-    }
-
-    write(turnHeading, next ? fill(ui.turnHeading, { actor: texts.combatants[next.actorId] }) : ui.turnWaiting);
-    turn.hidden = !manual;
-    takeControl.hidden = manual;
-    automatic.hidden = !manual;
-
-    if (!moveFocus || !lost || choices.contains(document.activeElement)) {
-      return;
-    }
-
-    if (manual) {
-      turnHeading.focus();
-    } else {
-      takeControl.focus();
-    }
-  }
-
-  /** Text is written only when it changes, so a tick that shows nothing new touches nothing. */
-  function write(node: HTMLElement, text: string) {
-    if (node.textContent !== text) {
-      node.textContent = text;
-    }
-  }
-
-  function updateCombat(snapshot: CombatSnapshot) {
-    // A new encounter changes the enemies, so the lists are rebuilt around the same controls.
-    if (!sameRoster([...healths.keys()], snapshot.standings)) {
-      const lists = step.querySelectorAll('.standings');
-
-      healths = new Map();
-      lists[0].replaceWith(standings(ui.party, 'party', snapshot));
-      lists[1].replaceWith(standings(ui.enemies, 'enemy', snapshot));
-    }
-
-    for (const target of snapshot.standings) {
-      healths.get(target.id)!.textContent = healthText(target);
-    }
-
-    // The whole last turn, so that the line never tells less than the health beside it: a
-    // guard or a heal replaces the attack before it, and a ward follows the hit it answers.
-    action!.textContent = snapshot.lastAction.map(actionText).join(' ');
+    return state.step === 'combat' ? combat.statusText(state, snapshot) : '';
   }
 
   const startOverDialog = startOver();
@@ -648,9 +422,8 @@ export function createView({ step, status, controls, texts, chapter, cast, onInt
       }
 
       if (state.step === 'combat') {
-        updateCombat(snapshot);
         // A step that just took focus keeps it: its heading comes before the turn.
-        updateTurn(state, moveFocus && !changed);
+        combat.update(state, snapshot, moveFocus && !changed);
       }
 
       const text = statusText(state, snapshot);

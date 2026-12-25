@@ -4,7 +4,7 @@ import { isChapterComplete, simulateExpedition } from '../expedition';
 import type { Chapter, Combatant } from '../expedition';
 import { decode, encode } from '../save/codec';
 import { stageSlots } from '../scene/layout';
-import { combatSnapshot, initialState, reduce, turnToChoose } from '../scene/state';
+import { battleConfig, combatSnapshot, initialState, reduce, turnToChoose } from '../scene/state';
 import type { SceneAction, SceneState } from '../scene/state';
 import { earnedRewards } from '../scene/views';
 
@@ -248,6 +248,11 @@ describe('content validation', () => {
   });
 });
 
+/** A combat as a reopened game shows it: all of it on screen, and the turn in the hands of the player. */
+function resumed(state: SceneState): SceneState {
+  return { ...state, played: state.battle?.events.length ?? 0, mode: battleConfig.resumedMode };
+}
+
 describe('a route and an encounter added as data', () => {
   const cast = { chapter: extendedChapter, party: startingParty };
   const seed = 1;
@@ -270,7 +275,8 @@ describe('a route and an encounter added as data', () => {
     const reopened = decode(cast, encode(cast, fighting));
 
     expect(fighting.step).toBe('combat');
-    expect(reopened).toMatchObject({ ok: true, state: { step: 'combat', journey: fighting.journey } });
+    // A reopened battle shows what was fought and waits on its turn, in the hands of the player.
+    expect(reopened).toEqual({ ok: true, state: resumed(fighting) });
 
     const result = simulateExpedition({ ...cast, routeId: extraRoute.id, preparationId: 'bind-wounds', seed });
 
@@ -293,7 +299,7 @@ describe('a route and an encounter added as data', () => {
     // The added encounter is on the stage with its enemy, and the save reopens on it.
     expect(state.journey?.decisions.length).toBeGreaterThan(0);
     expect(combatSnapshot(cast, state).standings.map(({ id }) => id)).toEqual(['traveller', 'elf', 'test-enemy']);
-    expect(decode(cast, encode(cast, state))).toMatchObject({ ok: true, state: { journey: state.journey } });
+    expect(decode(cast, encode(cast, state))).toEqual({ ok: true, state: resumed(state) });
 
     const done = step(state, { type: 'skip', now: LATER });
 
