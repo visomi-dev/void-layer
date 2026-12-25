@@ -150,32 +150,38 @@ export function sameRoster(renderedIds: readonly string[], standings: readonly S
 
 export type Cast = { readonly chapter: Chapter; readonly party: readonly Combatant[] };
 
-function standing(combatant: Combatant, side: Standing['side'], extraHealth = 0): Standing {
-  const maxHealth = combatant.maxHealth + extraHealth;
+type EncounterStarted = Extract<CombatEvent, { type: 'encounter-started' }>;
+
+/** The roster holds the maximum health that the simulation fought with; without one, the base value. */
+function standing(combatant: Combatant, side: Standing['side'], roster: EncounterStarted['roster'] = []): Standing {
+  const maxHealth = roster.find(({ id }) => id === combatant.id)?.maxHealth ?? combatant.maxHealth;
 
   return { id: combatant.id, figureId: combatant.figureId, side, health: maxHealth, maxHealth };
 }
 
 export function combatSnapshot(cast: Cast, state: SceneState): CombatSnapshot {
-  const preparation = cast.chapter.preparations.find(({ id }) => id === state.preparationId);
   // Outside the combat the party is shown as it would set out: unprepared and unharmed.
-  const bonus = state.result ? (preparation?.bonus.maxHealth ?? 0) : 0;
-  let party = cast.party.map((member) => standing(member, 'party', bonus));
+  // In the combat it has, from before the first event is played, the health it sets out with.
+  const first = state.result?.events.find((event): event is EncounterStarted => event.type === 'encounter-started');
+  let party = cast.party.map((member) => standing(member, 'party', first?.roster));
   let enemies: Standing[] = [];
   let snapshot: Omit<CombatSnapshot, 'standings'> = { encounterId: null, ambush: false, ended: null, lastAttack: null };
-  const wound = (event: AttackEvent) => (target: Standing) =>
+  const setHealth = (event: { readonly targetId: string; readonly targetHealth: number }) => (target: Standing) =>
     target.id === event.targetId ? { ...target, health: event.targetHealth } : target;
 
   for (const event of state.result?.events.slice(0, state.played) ?? []) {
     if (event.type === 'encounter-started') {
       const encounter = cast.chapter.encounters.find(({ id }) => id === event.encounterId);
 
-      enemies = (encounter?.enemies ?? []).map((enemy) => standing(enemy, 'enemy'));
+      enemies = (encounter?.enemies ?? []).map((enemy) => standing(enemy, 'enemy', event.roster));
       snapshot = { encounterId: event.encounterId, ambush: event.ambush, ended: null, lastAttack: null };
     } else if (event.type === 'attack') {
-      party = party.map(wound(event));
-      enemies = enemies.map(wound(event));
+      party = party.map(setHealth(event));
+      enemies = enemies.map(setHealth(event));
       snapshot = { ...snapshot, lastAttack: event };
+    } else if (event.type === 'healed') {
+      party = party.map(setHealth(event));
+      enemies = enemies.map(setHealth(event));
     } else if (event.type === 'encounter-ended') {
       snapshot = { ...snapshot, ended: event.outcome };
     }

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { characterIds } from '../characters';
@@ -109,6 +111,51 @@ describe('first scene content', () => {
         expect(result.reward).toEqual(result.outcome === 'victory' ? route.reward : null);
       }
     }
+  });
+
+  // Pinned before skills and equipment existed: the shipped scene must keep playing out the same.
+  it.each([
+    { routeId: 'ash-stair', preparationId: null, seed: 1, summary: ['victory', 13, 15, 59, 'traveller,elf'] },
+    { routeId: 'ash-stair', preparationId: null, seed: 7, summary: ['victory', 11, 13, 49, 'traveller,elf'] },
+    { routeId: 'ash-stair', preparationId: 'wax-ears', seed: 1, summary: ['victory', 13, 15, 45, 'traveller,elf'] },
+    { routeId: 'ash-stair', preparationId: 'wax-ears', seed: 7, summary: ['victory', 11, 13, 42, 'traveller,elf'] },
+    { routeId: 'bell-gallery', preparationId: null, seed: 1, summary: ['defeat', 22, 25, 124, ''] },
+    { routeId: 'bell-gallery', preparationId: null, seed: 7, summary: ['defeat', 19, 22, 120, ''] },
+    { routeId: 'bell-gallery', preparationId: 'wax-ears', seed: 1, summary: ['victory', 24, 27, 120, 'traveller'] },
+    { routeId: 'bell-gallery', preparationId: 'wax-ears', seed: 7, summary: ['defeat', 21, 24, 116, ''] },
+  ])('plays $routeId with $preparationId and seed $seed as it always did', ({ summary, ...choice }) => {
+    const result = simulateExpedition({ chapter: firstScene, party: startingParty, ...choice });
+    const damage = result.events.reduce((total, event) => total + (event.type === 'attack' ? event.damage : 0), 0);
+
+    // Outcome, ticks, number of events, total damage dealt and survivors.
+    expect([result.outcome, result.ticks, result.events.length, damage, result.survivorIds.join(',')]).toEqual(summary);
+    expect(result.events.every(({ type }) => !(type === 'skill-used' || type === 'healed'))).toBe(true);
+  });
+
+  // Every field of every event, so that a change the summaries above cannot see still shows.
+  it.each([
+    {
+      routeId: 'ash-stair',
+      preparationId: 'bind-wounds',
+      seed: 1,
+      digest: '645bbb7616939fd4d3eaf286b539741d808a22511da54ec566b869a727990fab',
+    },
+    {
+      routeId: 'bell-gallery',
+      preparationId: 'wax-ears',
+      seed: 1,
+      digest: '63e0dfa966f0121e456fe82a4d3e8d4b4dd2f4b6b0f37cee8b7002023e06e7e7',
+    },
+    {
+      routeId: 'bell-gallery',
+      preparationId: null,
+      seed: 7,
+      digest: '15841fa333b362bb012859dfefe8d28d5483eb0d470b475642de719ead10fcef',
+    },
+  ])('plays every event of $routeId with $preparationId and seed $seed the same', ({ digest, ...choice }) => {
+    const { events } = simulateExpedition({ chapter: firstScene, party: startingParty, ...choice });
+
+    expect(createHash('sha256').update(JSON.stringify(events)).digest('hex')).toBe(digest);
   });
 
   it('makes one route safer, the other one riskier, and preparation matter', () => {

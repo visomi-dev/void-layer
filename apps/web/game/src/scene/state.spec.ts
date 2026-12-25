@@ -27,16 +27,24 @@ const chapter: Chapter = {
   ],
 };
 const cast = { chapter, party: [hero] };
+
+function roster(heroMaxHealth: number, [enemyId, enemyMaxHealth]: readonly [string, number]) {
+  return [
+    { id: 'hero', maxHealth: heroMaxHealth },
+    { id: enemyId, maxHealth: enemyMaxHealth },
+  ];
+}
+
 const victory: ExpeditionResult = {
   outcome: 'victory',
   reasons: ['preparation-held'],
   events: [
-    { type: 'encounter-started', tick: 0, encounterId: 'rats', ambush: true },
+    { type: 'encounter-started', tick: 0, encounterId: 'rats', ambush: true, roster: roster(25, ['rat', 6]) },
     { type: 'attack', tick: 1, actorId: 'rat', targetId: 'hero', damage: 3, critical: false, targetHealth: 22 },
     { type: 'attack', tick: 2, actorId: 'hero', targetId: 'rat', damage: 6, critical: true, targetHealth: 0 },
     { type: 'defeated', tick: 2, combatantId: 'rat' },
     { type: 'encounter-ended', tick: 3, encounterId: 'rats', outcome: 'won' },
-    { type: 'encounter-started', tick: 4, encounterId: 'owls', ambush: false },
+    { type: 'encounter-started', tick: 4, encounterId: 'owls', ambush: false, roster: roster(25, ['owl', 8]) },
     { type: 'attack', tick: 5, actorId: 'hero', targetId: 'owl', damage: 8, critical: false, targetHealth: 0 },
     { type: 'defeated', tick: 5, combatantId: 'owl' },
     { type: 'encounter-ended', tick: 6, encounterId: 'owls', outcome: 'won' },
@@ -49,7 +57,7 @@ const defeat: ExpeditionResult = {
   outcome: 'defeat',
   reasons: ['unprepared'],
   events: [
-    { type: 'encounter-started', tick: 0, encounterId: 'owls', ambush: false },
+    { type: 'encounter-started', tick: 0, encounterId: 'owls', ambush: false, roster: roster(20, ['owl', 8]) },
     { type: 'attack', tick: 1, actorId: 'owl', targetId: 'hero', damage: 20, critical: false, targetHealth: 0 },
     { type: 'defeated', tick: 1, combatantId: 'hero' },
     { type: 'encounter-ended', tick: 2, encounterId: 'owls', outcome: 'lost' },
@@ -223,6 +231,21 @@ describe('combat snapshot', () => {
         { id: 'rat', figureId: 'goblin', side: 'enemy', health: 6, maxHealth: 6 },
       ],
     });
+  });
+
+  it('shows the maximum health that the simulation fought with, not the base one', () => {
+    // More than the base value and the preparation together, as with equipment or a passive.
+    const [started, ...rest] = victory.events;
+    const equipped = { ...started, roster: roster(40, ['rat', 9]) };
+    const state = { ...play(depart), result: { ...victory, events: [equipped, ...rest] } };
+
+    expect(combatSnapshot(cast, state).standings).toEqual([
+      { id: 'hero', figureId: 'traveller', side: 'party', health: 40, maxHealth: 40 },
+    ]);
+    expect(combatSnapshot(cast, { ...state, played: 2 }).standings).toEqual([
+      { id: 'hero', figureId: 'traveller', side: 'party', health: 22, maxHealth: 40 },
+      { id: 'rat', figureId: 'goblin', side: 'enemy', health: 9, maxHealth: 9 },
+    ]);
   });
 
   it('follows the health of each target and the end of the encounter', () => {
