@@ -49,7 +49,10 @@ async function verifyPlacement(
     const box = await card.boundingBox();
 
     // The website home keeps its hero text on the left, so the card takes the right corner there.
-    expect(side === 'left' ? box?.x : desktop.width - box!.x - box!.width).toBe(16);
+    // The layout width excludes a scrollbar that takes space.
+    const layoutWidth = await page.evaluate(() => document.documentElement.clientWidth);
+
+    expect(side === 'left' ? box?.x : layoutWidth - box!.x - box!.width).toBe(16);
     expect(box?.y).toBeGreaterThan(desktop.height * 0.7);
     expect(box?.width).toBeLessThanOrEqual(320);
   }

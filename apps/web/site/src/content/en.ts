@@ -27,6 +27,7 @@ export const en = {
     title: 'Void Layer: a story-driven RPG with automatic combat',
     description:
       'A story-driven browser RPG. Choose the route, ready your party, and watch them fight for you. Play the first scene with no download or sign-up.',
+    sectionsLabel: 'Sections',
     sections: ['The game', 'Races', 'What’s next'],
     headline: 'You are reborn before a hundred-floor tower',
     intro:
@@ -53,25 +54,25 @@ export const en = {
     racesLabel: 'Races',
     races: [
       [
-        'alma',
+        'soul',
         'Soul',
         'This is how you arrive. The rest is up to you.',
         'A soul with turquoise hair and robes, eyes closed and arms open.',
       ],
       [
-        'humano',
+        'human',
         'Human',
         'A sword at the belt, a cloak on the shoulder, and a lantern to go first.',
         'A human in a red cloak and steel breastplate, holding a lit lantern.',
       ],
       [
-        'elfa',
+        'elf',
         'Elf',
         'A bow on her back and her eyes always on the road.',
         'An elf with a long braid and a green cloak, a bow on her back.',
       ],
       [
-        'duende',
+        'goblin',
         'Goblin',
         'Carries a hammer where others carry a sword.',
         'A goblin with large ears and a gray beard, in a leather apron with tools.',

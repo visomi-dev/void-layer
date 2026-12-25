@@ -507,7 +507,7 @@ test('home text on plain surfaces retains readable contrast', area, async ({ pag
       };
 
       return regions.flatMap((region) =>
-        [...region.querySelectorAll('h2:not(.combate > h2), h3, p, a, li, dt, dd, summary, small')]
+        [...region.querySelectorAll('h2:not(.combat > h2), h3, p, a, li, dt, dd, summary, small')]
           .filter((element) => element.getClientRects().length > 0 && element.textContent.trim() !== '')
           .map((element) => {
             const style = getComputedStyle(element);
@@ -602,25 +602,53 @@ for (const locale of ['en', 'es'] as const) {
     );
   }
 
-  test(`the ${locale} hero stays clear of the floating privacy notice on a desktop`, area, async ({ page }) => {
-    await page.setViewportSize({ width: 1366, height: 900 });
+  for (const viewport of [
+    { width: 1366, height: 900 },
+    { width: 1024, height: 768 },
+  ]) {
+    test(
+      `the ${locale} hero stays clear of the floating privacy notice at ${viewport.width}x${viewport.height}`,
+      area,
+      async ({ page }) => {
+        await page.setViewportSize(viewport);
 
-    await page.goto(`/${locale}/`);
+        await page.goto(`/${locale}/`);
 
-    const play = page.getByRole('main').getByRole('link', { name: home[locale].play, exact: true }).first();
-    const notice = page.locator('[data-consent="notice"]');
+        const hero = page.getByRole('main').locator('section').first();
+        const play = hero.getByRole('link', { name: home[locale].play, exact: true });
+        const notice = page.locator('[data-consent="notice"]');
 
-    await expect(notice).toHaveCSS('position', 'fixed');
+        await expect(notice).toBeVisible();
 
-    await expect(play).toBeInViewport({ ratio: 1 });
+        await expect(notice).toHaveCSS('position', 'fixed');
 
-    const target = await play.boundingBox();
-    const card = await notice.boundingBox();
-    const text = await page.getByRole('heading', { level: 1 }).boundingBox();
+        await expect(play).toBeInViewport({ ratio: 1 });
 
-    expect(card!.x).toBeGreaterThanOrEqual(target!.x + target!.width);
-    expect(card!.x).toBeGreaterThanOrEqual(text!.x + text!.width);
-  });
+        await page.evaluate(() => document.fonts.ready);
+
+        const target = await play.boundingBox();
+        const card = await notice.boundingBox();
+        const intro = await hero.locator('p').boundingBox();
+        const text = await page.getByRole('heading', { level: 1 }).boundingBox();
+
+        for (const box of [target!, intro!]) {
+          const apart =
+            card!.x >= box.x + box.width ||
+            card!.x + card!.width <= box.x ||
+            card!.y >= box.y + box.height ||
+            card!.y + card!.height <= box.y;
+
+          expect(apart).toBe(true);
+        }
+
+        expect(card!.x).toBeGreaterThanOrEqual(target!.x + target!.width);
+
+        if (viewport.width === 1366) {
+          expect(card!.x).toBeGreaterThanOrEqual(text!.x + text!.width);
+        }
+      },
+    );
+  }
 
   test(`the ${locale} language link opens the ${other} home`, area, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });

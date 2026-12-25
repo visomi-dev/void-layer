@@ -6,6 +6,16 @@ function route(locale = 'en') {
   return `/${locale}/`;
 }
 
+// The home page has its own header and one palette; the privacy page keeps the shared header and theme control.
+function sharedRoute(locale = 'en') {
+  return `/${locale}/privacy/`;
+}
+
+const headlines = {
+  en: 'You are reborn before a hundred-floor tower',
+  es: 'Renaces frente a una torre de cien pisos',
+} as const;
+
 test('shows a localized 404 with the foundations theme and a working way home on mobile', area, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
 
@@ -46,7 +56,7 @@ test('shows a localized 404 with the foundations theme and a working way home on
   await expect(page).toHaveURL(/\/es\/$/);
 });
 
-for (const locale of ['en', 'es']) {
+for (const locale of ['en', 'es'] as const) {
   test(`renders ${locale} through Express and loads assets without errors`, area, async ({ page, request }, info) => {
     const path = route(locale);
     const response = await request.get(path);
@@ -54,7 +64,7 @@ for (const locale of ['en', 'es']) {
 
     expect(response.status()).toBe(200);
     expect(markup).toContain(`<html lang="${locale}"`);
-    expect(markup).toContain(locale === 'en' ? 'A tower of 100 floors' : 'Una torre de 100 pisos');
+    expect(markup).toContain(headlines[locale]);
     const errors: string[] = [];
 
     page.on('pageerror', (error) => errors.push(error.message));
@@ -66,21 +76,32 @@ for (const locale of ['en', 'es']) {
 
     await page.goto(path);
 
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      locale === 'en'
-        ? 'A tower of 100 floors that holds a whole world'
-        : 'Una torre de 100 pisos que guarda un mundo entero',
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(headlines[locale]);
+
+    await page.evaluate(() => document.fonts.ready);
+
+    await expect(page.locator('body')).toHaveCSS('font-family', /^"Alegreya Sans"/);
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /^Grenze/);
+
+    const loaded = await page.evaluate(() =>
+      [...document.fonts].filter((font) => font.status === 'loaded').map((font) => font.family.replaceAll('"', '')),
     );
+
+    expect(loaded).toEqual(expect.arrayContaining(['Alegreya Sans', 'Grenze']));
+
+    await page.reload();
+
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+    // Pages with the shared header keep the shared typefaces.
+    await page.goto(sharedRoute(locale));
 
     await page.evaluate(() => document.fonts.ready);
 
     await expect(page.locator('body')).toHaveCSS('font-family', /Inter/);
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /Manrope/);
-
-    await page.reload();
-
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
     expect(errors).toEqual([]);
     expect(response.headers()['content-security-policy']).toContain("script-src 'self'");
@@ -198,7 +219,7 @@ test('keeps theme controls usable when storage is blocked', area, async ({ page 
 
   await page.emulateMedia({ colorScheme: 'dark' });
 
-  await page.goto(route());
+  await page.goto(sharedRoute());
 
   await expect(page.locator('html')).toHaveClass('dark');
 
@@ -212,7 +233,7 @@ test('supports keyboard focus, reduced motion and a narrow viewport', area, asyn
 
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
 
-  await page.goto(route('es'));
+  await page.goto(sharedRoute('es'));
 
   await page.keyboard.press('Tab');
 
@@ -243,6 +264,58 @@ test('supports keyboard focus, reduced motion and a narrow viewport', area, asyn
   });
 });
 
+test('the home supports keyboard focus, reduced motion and a narrow viewport', area, async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+
+  await page.goto(route('es'));
+
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+  // The home page keeps its single palette whatever the system prefers.
+  await expect(page.locator('html')).toHaveClass('');
+
+  await page.keyboard.press('Tab');
+
+  const skip = page.getByRole('link', { name: 'Saltar al contenido' });
+
+  await expect(skip).toBeFocused();
+
+  await expect(skip).toBeInViewport({ ratio: 1 });
+
+  await expect(skip).toHaveCSS('outline-style', 'solid');
+
+  await expect(page.locator('html')).toHaveCSS('scroll-behavior', 'auto');
+
+  const overflowing = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+
+  expect(overflowing).toBe(false);
+
+  await page.keyboard.press('Tab');
+
+  // The header brand link comes next, then the language link.
+  await page.keyboard.press('Tab');
+
+  const language = page.locator('[data-site-header]').getByRole('link', { name: 'English', exact: true });
+
+  await expect(language).toBeFocused();
+
+  await expect(language).toHaveCSS('outline-style', 'solid');
+
+  const running = await page.evaluate(() => document.getAnimations().length);
+
+  expect(running).toBe(0);
+
+  await page.evaluate(() => document.fonts.ready);
+
+  await page.screenshot({
+    path: info.outputPath('foundations-es-mobile-home.png'),
+    fullPage: true,
+    animations: 'disabled',
+  });
+});
+
 test('serves readable content with JavaScript disabled', area, async ({ browser }, info) => {
   const context = await browser.newContext({ javaScriptEnabled: false, baseURL: info.project.use.baseURL });
 
@@ -251,9 +324,9 @@ test('serves readable content with JavaScript disabled', area, async ({ browser 
 
     await page.goto(route('es'));
 
-    await expect(
-      page.getByRole('heading', { name: 'Void Layer Una torre de 100 pisos que guarda un mundo entero', exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: headlines.es, exact: true })).toBeVisible();
+
+    await expect(page.getByRole('main').getByRole('img', { name: 'Void Layer', exact: true })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -264,7 +337,7 @@ test('uses the system preference when the stored theme is invalid', area, async 
 
   await page.emulateMedia({ colorScheme: 'dark' });
 
-  await page.goto(route());
+  await page.goto(sharedRoute());
 
   await expect(page.locator('html')).toHaveClass('dark');
 

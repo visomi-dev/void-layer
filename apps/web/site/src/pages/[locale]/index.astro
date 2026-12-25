@@ -5,26 +5,26 @@ import BrowserPrivacy from '../../components/site/browser-privacy.astro';
 import ConsentNotice from '../../components/site/consent-notice.astro';
 import { isSiteLocale, playPath, repositoryUrl, siteCopy, sitePath } from '../../content/site';
 import script from '../../scripts/landing.js?url&no-inline';
-import alma from '../../assets/landing/alma.webp?url';
-import cielo from '../../assets/landing/cielo.webp?url';
-import criatura from '../../assets/landing/criatura.webp?url';
-import duendeLejos from '../../assets/landing/duende-iso-3.webp?url';
-import duende from '../../assets/landing/duende.webp?url';
-import elfaLejos from '../../assets/landing/elfa-iso-4.webp?url';
-import elfa from '../../assets/landing/elfa.webp?url';
-import fondo from '../../assets/landing/fondo.webp?url';
-import humanoLejos from '../../assets/landing/humano-iso-3.webp?url';
-import humano from '../../assets/landing/humano.webp?url';
+import soul from '../../assets/landing/soul.webp?url';
+import sky from '../../assets/landing/sky.webp?url';
+import creature from '../../assets/landing/creature.webp?url';
+import goblinFar from '../../assets/landing/goblin-far.webp?url';
+import goblin from '../../assets/landing/goblin.webp?url';
+import elfFar from '../../assets/landing/elf-far.webp?url';
+import elf from '../../assets/landing/elf.webp?url';
+import battlefield from '../../assets/landing/battlefield.webp?url';
+import humanFar from '../../assets/landing/human-far.webp?url';
+import human from '../../assets/landing/human.webp?url';
 import isotype from '../../assets/landing/isotype-dark.svg?url';
 import isotypeSmall from '../../assets/landing/isotype-small-dark.svg?url';
 import logotype from '../../assets/landing/logotype-dark.svg?url';
 import logotypeOutline from '../../assets/landing/logotype-outline.svg?url';
-import monolitoLejos from '../../assets/landing/monolito-lejos.webp?url';
-import monolito from '../../assets/landing/monolito.webp?url';
-import nubes from '../../assets/landing/nubes.webp?url';
-import pueblo from '../../assets/landing/pueblo.webp?url';
-import roca from '../../assets/landing/roca.webp?url';
-import viajero from '../../assets/landing/viajero.webp?url';
+import monolithFar from '../../assets/landing/monolith-far.webp?url';
+import monolith from '../../assets/landing/monolith.webp?url';
+import clouds from '../../assets/landing/clouds.webp?url';
+import village from '../../assets/landing/village.webp?url';
+import rock from '../../assets/landing/rock.webp?url';
+import traveller from '../../assets/landing/traveller.webp?url';
 
 const locale = Astro.params.locale;
 if (!isSiteLocale(locale)) return new Response(null, { status: 404 });
@@ -41,12 +41,12 @@ const thresholds = [0.86, 0.71, 0.56].map(
     `translate(${Math.round(1500 - 1500 * scale) / 10} ${Math.round(4700 - 4700 * scale) / 10}) scale(${scale})`,
 );
 const races = {
-  alma: { image: alma, width: 692, light: ['#17575c', '#2f8f8b', '#a5d3b9'] },
-  humano: { image: humano, width: 574, light: ['#c8603f', '#f0a24c', '#ffdf9a'] },
-  elfa: { image: elfa, width: 471, light: ['#7a4a6b', '#c98c78', '#f6cf9f'] },
-  duende: { image: duende, width: 590, light: ['#6e4326', '#b9772c', '#f3cd7a'] },
+  soul: { image: soul, width: 692, light: ['#17575c', '#2f8f8b', '#a5d3b9'] },
+  human: { image: human, width: 574, light: ['#c8603f', '#f0a24c', '#ffdf9a'] },
+  elf: { image: elf, width: 471, light: ['#7a4a6b', '#c98c78', '#f6cf9f'] },
+  goblin: { image: goblin, width: 590, light: ['#6e4326', '#b9772c', '#f3cd7a'] },
 };
-const anchors = ['#juego', '#razas', '#avance'];
+const anchors = ['#game', '#races', '#progress'];
 ---
 
 <BaseLayout locale={locale} title={copy.title} fullTitle description={copy.description} bodyClass="landing">
@@ -64,25 +64,25 @@ const anchors = ['#juego', '#razas', '#avance'];
     <script is:inline type="module" src={script}></script>
   </Fragment>
 
-  <div class="vl">
-    <a class="salto" href="#contenido">
+  <div class="page">
+    <a class="skip" href="#content">
       {labels.skip}
     </a>
 
-    <header class="cabeza" data-site-header>
-      <a class="marca" href="#inicio" aria-label="Void Layer">
+    <header class="masthead" data-site-header>
+      <a class="brand" href="#top" aria-label="Void Layer">
         <img src={isotypeSmall} alt="" width="44" height="44" />
       </a>
 
-      <nav class="secciones">
+      <nav class="sections" aria-label={copy.sectionsLabel}>
         {copy.sections.map((label, index) => (
           <a href={anchors[index]}>{label}</a>
         ))}
       </nav>
 
-      <nav class="lengua" aria-label={labels.language}>
+      <nav class="language" aria-label={labels.language}>
         <a
-          class="idioma"
+          class="language-link"
           href={sitePath(other, 'home')}
           lang={other}
           hreflang={other}
@@ -93,37 +93,37 @@ const anchors = ['#juego', '#razas', '#avance'];
         </a>
       </nav>
 
-      <a class="boton chico" href={playPath}>
+      <a class="cta small" href={playPath}>
         {labels.play}
       </a>
     </header>
 
-    <main id="contenido" tabindex="-1">
-      <section class="portada" id="inicio">
-        <div class="cielo" aria-hidden="true">
-          <img class="fondo" src={cielo} alt="" width="1536" height="1690" />
+    <main id="content" tabindex="-1">
+      <section class="hero" id="top">
+        <div class="sky" aria-hidden="true">
+          <img class="backdrop" src={sky} alt="" width="1536" height="1690" />
 
-          <i class="sol"></i>
+          <i class="sun"></i>
 
-          <img class="nube lejos" src={nubes} alt="" width="1536" height="700" />
+          <img class="cloud far" src={clouds} alt="" width="1536" height="700" />
 
-          <img class="monolito" src={monolito} alt="" width="595" height="1500" />
+          <img class="monolith" src={monolith} alt="" width="595" height="1500" />
 
-          <img class="roca" src={roca} alt="" width="529" height="1000" />
+          <img class="rock" src={rock} alt="" width="529" height="1000" />
 
-          <img class="nube" src={nubes} alt="" width="1536" height="700" />
+          <img class="cloud" src={clouds} alt="" width="1536" height="700" />
 
-          <i class="bruma"></i>
+          <i class="mist"></i>
         </div>
 
-        <img class="titulo" src={logotypeOutline} alt="Void Layer" width="1600" height="347" data-hero-title />
+        <img class="wordmark" src={logotypeOutline} alt="Void Layer" width="1600" height="347" data-hero-title />
 
-        <div class="texto">
+        <div class="copy">
           <h1>{copy.headline}</h1>
 
           <p>{copy.intro}</p>
 
-          <a class="boton" href={playPath} data-hero-cta>
+          <a class="cta" href={playPath} data-hero-cta>
             {copy.cta}
           </a>
 
@@ -132,25 +132,25 @@ const anchors = ['#juego', '#razas', '#avance'];
       </section>
 
       <section class="idea">
-        <div class="caja">
+        <div class="box">
           <h2>{copy.ideaTitle}</h2>
 
           <p>{copy.ideaBody}</p>
         </div>
       </section>
 
-      <section class="combate" id="juego">
-        <div class="escena" aria-hidden="true">
-          <img class="fondo" src={fondo} alt="" loading="lazy" width="1536" height="2304" />
+      <section class="combat" id="game">
+        <div class="scene" aria-hidden="true">
+          <img class="backdrop" src={battlefield} alt="" loading="lazy" width="1536" height="2304" />
 
-          <img class="lejos" src={monolitoLejos} alt="" loading="lazy" width="197" height="500" />
+          <img class="far" src={monolithFar} alt="" loading="lazy" width="197" height="500" />
 
-          <img class="criatura" src={criatura} alt="" loading="lazy" width="746" height="1300" />
+          <img class="creature" src={creature} alt="" loading="lazy" width="746" height="1300" />
 
-          <div class="viajero">
-            <i class="luz"></i>
+          <div class="traveller">
+            <i class="glow"></i>
 
-            <img src={viajero} alt="" loading="lazy" width="765" height="1300" />
+            <img src={traveller} alt="" loading="lazy" width="765" height="1300" />
           </div>
         </div>
 
@@ -169,8 +169,8 @@ const anchors = ['#juego', '#razas', '#avance'];
         </ol>
       </section>
 
-      <section class="razas" id="razas">
-        <div class="caja">
+      <section class="races" id="races">
+        <div class="box">
           <h2>
             <b>{copy.racesTitle[0]}</b> <b>{copy.racesTitle[1]}</b>
           </h2>
@@ -178,11 +178,11 @@ const anchors = ['#juego', '#razas', '#avance'];
           <p>{copy.racesBody}</p>
         </div>
 
-        <ul class="puertas" tabindex="0" aria-labelledby="puertas-titulo">
+        <ul class="doors" tabindex="0" aria-labelledby="doors-label">
           {copy.races.map(([id, name, line, alt]) => (
             <li class={id}>
-              <div class="vano">
-                <svg class="puerta" viewBox="-6 -8 312 486" aria-hidden="true">
+              <div class="doorway">
+                <svg class="door" viewBox="-6 -8 312 486" aria-hidden="true">
                   <path d={arch} fill="#f8ebd0" stroke="#170c1c" stroke-width="6" stroke-linejoin="round" />
 
                   <path d="M150 0C226 38 300 106 300 196V470H150Z" fill="#cfa27c" />
@@ -202,33 +202,33 @@ const anchors = ['#juego', '#razas', '#avance'];
           ))}
         </ul>
 
-        <span id="puertas-titulo" hidden>
+        <span id="doors-label" hidden>
           {copy.racesLabel}
         </span>
 
-        <p class="aviso">{copy.racesNote}</p>
+        <p class="note">{copy.racesNote}</p>
       </section>
 
-      <section class="pueblo">
-        <div class="caja">
-          <div class="villa" aria-hidden="true">
-            <img src={pueblo} alt="" loading="lazy" width="1140" height="1500" />
+      <section class="village">
+        <div class="box">
+          <div class="village-art" aria-hidden="true">
+            <img src={village} alt="" loading="lazy" width="1140" height="1500" />
 
-            <i class="luz f1"></i>
+            <i class="glow glow-1"></i>
 
-            <i class="luz f2"></i>
+            <i class="glow glow-2"></i>
 
-            <img class="v v1" src={humanoLejos} alt="" loading="lazy" width="149" height="340" />
+            <img class="walker walker-1" src={humanFar} alt="" loading="lazy" width="149" height="340" />
 
-            <img class="v v2" src={duendeLejos} alt="" loading="lazy" width="145" height="340" />
+            <img class="walker walker-2" src={goblinFar} alt="" loading="lazy" width="145" height="340" />
 
-            <img class="v v3" src={elfaLejos} alt="" loading="lazy" width="116" height="340" />
+            <img class="walker walker-3" src={elfFar} alt="" loading="lazy" width="116" height="340" />
           </div>
 
-          <div class="lado">
+          <div class="aside">
             <h2>{copy.worldTitle}</h2>
 
-            <p class="guia">{copy.worldBody}</p>
+            <p class="lead">{copy.worldBody}</p>
 
             <dl>
               {copy.promises.map(([term, detail]) => (
@@ -243,14 +243,14 @@ const anchors = ['#juego', '#razas', '#avance'];
         </div>
       </section>
 
-      <section class="avance" id="avance">
-        <img class="gran" src={monolito} alt="" aria-hidden="true" loading="lazy" width="595" height="1500" />
+      <section class="progress" id="progress">
+        <img class="tower" src={monolith} alt="" aria-hidden="true" loading="lazy" width="595" height="1500" />
 
-        <div class="caja">
+        <div class="box">
           <h2>{copy.progressTitle}</h2>
 
-          <div class="dos">
-            <div class="hoy">
+          <div class="columns">
+            <div class="now">
               <h3>{copy.nowTitle}</h3>
 
               <ul>
@@ -273,14 +273,14 @@ const anchors = ['#juego', '#razas', '#avance'];
 
           <p>{copy.progressBody}</p>
 
-          <a class="boton claro" href={repositoryUrl}>
+          <a class="cta light" href={repositoryUrl}>
             {copy.codeLink}
           </a>
         </div>
       </section>
 
-      <section class="dudas">
-        <div class="caja">
+      <section class="questions">
+        <div class="box">
           <h2>{copy.questionsTitle}</h2>
 
           <div>
@@ -295,17 +295,17 @@ const anchors = ['#juego', '#razas', '#avance'];
         </div>
       </section>
 
-      <section class="cierre">
-        <div class="umbral" aria-hidden="true">
+      <section class="closing">
+        <div class="threshold" aria-hidden="true">
           <img src={isotype} alt="" loading="lazy" width="512" height="512" />
         </div>
 
-        <div class="caja">
+        <div class="box">
           <h2>{copy.closingTitle}</h2>
 
           <p>{copy.closingBody}</p>
 
-          <a class="boton" href={playPath}>
+          <a class="cta" href={playPath}>
             {copy.cta}
           </a>
         </div>
@@ -313,17 +313,17 @@ const anchors = ['#juego', '#razas', '#avance'];
     </main>
   </div>
 
-  <div class="avisos">
+  <div class="notices">
     <ConsentNotice locale={locale} />
 
     <BrowserPrivacy locale={locale} />
   </div>
 
-  <div class="vl">
-    <footer class="pie">
+  <div class="page">
+    <footer class="foot">
       <img src={logotype} alt="Void Layer" loading="lazy" width="1600" height="337" />
 
-      <nav>
+      <nav aria-label={labels.footerProject}>
         <a href={playPath}>{labels.play}</a>
 
         <a href={repositoryUrl}>{copy.code}</a>

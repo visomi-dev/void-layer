@@ -27,6 +27,7 @@ export const es = {
     title: 'Void Layer: RPG narrativo de combate automático',
     description:
       'RPG narrativo para navegador. Elige la ruta, prepara a tu grupo y mira cómo pelea por ti. Juega la primera escena, sin descargas ni registro.',
+    sectionsLabel: 'Secciones',
     sections: ['El juego', 'Razas', 'Qué sigue'],
     headline: 'Renaces frente a una torre de cien pisos',
     intro:
@@ -53,25 +54,25 @@ export const es = {
     racesLabel: 'Razas',
     races: [
       [
-        'alma',
+        'soul',
         'Alma',
         'Así llegas. Lo demás lo decides tú.',
         'Alma de cabello y túnica turquesa, con los ojos cerrados y los brazos abiertos.',
       ],
       [
-        'humano',
+        'human',
         'Humano',
         'Espada al cinto, capa al hombro y un farol para ir por delante.',
         'Humano de capa roja y peto de acero, con un farol encendido.',
       ],
       [
-        'elfa',
+        'elf',
         'Elfa',
         'Un arco a la espalda y la mirada siempre en el camino.',
         'Elfa de trenza larga y manto verde, con un arco a la espalda.',
       ],
       [
-        'duende',
+        'goblin',
         'Duende',
         'Lleva el martillo donde otros llevan la espada.',
         'Duende de orejas grandes y barba gris, con mandil de cuero y herramientas.',
