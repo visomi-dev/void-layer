@@ -3,7 +3,7 @@
   background: #141222;
   color: #f5efff;
   font:
-    1rem system-ui,
+    1rem/1.45 system-ui,
     sans-serif;
 }
 
@@ -12,43 +12,217 @@ body {
 }
 
 main {
-  position: relative;
   display: grid;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  width: min(100%, 40rem);
   min-height: 100dvh;
-  place-items: center;
+  margin: 0 auto;
+  padding: 0.5rem 0 1.5rem;
+  align-content: start;
 }
 
+main > :not(#game) {
+  margin: 0 1rem;
+}
+
+h1 {
+  color: #c5b8df;
+  font:
+    1.125rem Georgia,
+    serif;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+h2 {
+  margin: 0;
+  font:
+    1.75rem/1.2 Georgia,
+    serif;
+}
+
+h3 {
+  margin: 0;
+  color: #c5b8df;
+  font-size: 1rem;
+}
+
+p,
+dl,
+dd,
+ul {
+  margin: 0;
+}
+
+/* The stage keeps the 8:5 shape of the scene's logical size. */
 #game {
-  position: absolute;
-  inset: 0;
   overflow: hidden;
+  aspect-ratio: 8 / 5;
+  background: #141222;
+}
+
+#game[hidden] {
+  display: none;
 }
 
 #game canvas {
   display: block;
 }
 
-#announcement {
-  padding: 1rem;
+#status {
+  min-height: 1.5rem;
+  color: #caafff;
+  font-style: italic;
   text-align: center;
 }
 
-#announcement h1 {
-  margin: 0;
-  font:
-    2.75rem Georgia,
-    serif;
+#step {
+  display: grid;
+  gap: 0.75rem;
 }
 
-#announcement p {
+#step > p {
+  color: #dcd2f0;
+}
+
+#step .objective,
+#step .fragment {
+  border-left: 2px solid #5e4c7a;
+  padding-left: 0.75rem;
+  color: #f5efff;
+}
+
+form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+fieldset {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+legend {
+  padding: 0;
+  color: #c5b8df;
+  font-size: 0.875rem;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.125rem 0.75rem;
+  min-height: 2.75rem;
+  border: 1px solid #5e4c7a;
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  cursor: pointer;
+}
+
+.choice:has(:checked) {
+  border-color: #caafff;
+  background: #221d38;
+}
+
+.choice input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.125rem 0 0;
+  accent-color: #caafff;
+}
+
+.choice-name {
+  font-weight: 600;
+}
+
+.choice-details {
+  display: grid;
+  grid-column: 2;
+  color: #c5b8df;
+  font-size: 0.9375rem;
+}
+
+button {
+  min-height: 2.75rem;
+  border: 1px solid #5e4c7a;
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: #caafff;
+  background: #caafff;
+  color: #141222;
+  font-weight: 600;
+}
+
+:focus-visible {
+  outline: 3px solid #ffd54a;
+  outline-offset: 2px;
+}
+
+/* Headings receive focus when the step changes; they are not controls. */
+h2:focus {
+  outline: none;
+}
+
+.choice:has(:focus-visible) {
+  outline: 3px solid #ffd54a;
+  outline-offset: 2px;
+}
+
+.standings ul {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.standings h3 {
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.standings li {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.health {
+  color: #c5b8df;
+  font-variant-numeric: tabular-nums;
+}
+
+.action {
+  min-height: 1.5rem;
+}
+
+.reward {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+}
+
+.reward dt {
   color: #c5b8df;
 }
 
-[data-rendered] #announcement {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  padding: 0;
-  clip-path: inset(50%);
+@media (min-width: 48rem) {
+  main {
+    padding-top: 1.5rem;
+  }
+
+  #game {
+    border: 1px solid #5e4c7a;
+    border-radius: 0.5rem;
+  }
 }
