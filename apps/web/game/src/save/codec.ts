@@ -165,8 +165,12 @@ function isKnownContent(chapter: Chapter, { chapterId, routeId, preparationId, c
     chapterId === chapter.id &&
     (routeId === null || chapter.routes.some(({ id }) => id === routeId)) &&
     (preparationId === null || chapter.preparations.some(({ id }) => id === preparationId)) &&
-    clueIds.every((clueId) => chapter.routes.some(({ reward }) => reward.clueId === clueId))
+    clueIds.every((clueId) => isKnownClue(chapter, clueId))
   );
+}
+
+function isKnownClue(chapter: Chapter, clueId: string) {
+  return chapter.routes.some(({ reward }) => reward.clueId === clueId);
 }
 
 /** Whether the step goes with the choices and the seed stored beside it. */
@@ -203,10 +207,14 @@ function restore({ chapter, party }: Cast, fields: Fields): Decoded {
     return corrupt;
   }
 
-  const { contentRevision, step, routeId, preparationId, seed, journey, clueIds } = envelope;
+  const { contentRevision, chapterId, step, routeId, preparationId, seed, journey, clueIds } = envelope;
 
   if (!isKnownContent(chapter, envelope)) {
-    return unknownContent;
+    // Ids are expected to go when the content is revised. A save of this chapter from another
+    // revision then reopens on the intro with the clues that still exist, rather than be lost.
+    return contentRevision === CONTENT_REVISION || chapterId !== chapter.id
+      ? unknownContent
+      : { ok: true, state: { ...initialState, clueIds: clueIds.filter((clueId) => isKnownClue(chapter, clueId)) } };
   }
 
   if (journey && !tellsSameExpedition(envelope, journey)) {

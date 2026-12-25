@@ -21,6 +21,7 @@ const languages = [
       firstPreparation: 'Bind what is left of you',
       depart: 'Set out',
       away: 'The party is away',
+      backHeading: 'The party is back',
       timeLeft: 'Time left: 30:00',
       back: 'The expedition is back.',
       receive: 'See what happened',
@@ -52,6 +53,7 @@ const languages = [
       firstPreparation: 'Venda lo que queda de ti',
       depart: 'Partir',
       away: 'El grupo está fuera',
+      backHeading: 'El grupo ha vuelto',
       timeLeft: 'Tiempo restante: 30:00',
       back: 'La expedición ha vuelto.',
       receive: 'Ver qué pasó',
@@ -197,6 +199,9 @@ for (const { locale, lang, text } of languages) {
         await page.clock.fastForward(journeyTime);
 
         await expect(status).toHaveText(text.back);
+
+        // The heading says so too, and keeps the focus it had.
+        await expectStep(page, text.backHeading);
 
         await tabTo(page, 'button', text.receive, 'Enter');
 

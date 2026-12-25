@@ -245,6 +245,28 @@ describe('save codec', () => {
     expect(decodeFields(fields)).toEqual({ ok: false, reason: 'unknown-content' });
   });
 
+  it.each([
+    ['a result on an unknown route', { ...envelope, routeId: 'cellar', journey: { ...claimed, routeId: 'cellar' } }],
+    ['a result with an unknown preparation', { ...envelope, preparationId: 'pray' }],
+    ['a wait on an unknown route', { ...awayEnvelope, routeId: 'cellar', clueIds: ['rope-burns'] }],
+    ['an unknown clue', { ...envelope, clueIds: ['rope-burns', 'missing-key'] }],
+    ['an unknown route choice', { ...envelope, step: 'preparation', seed: null, journey: null, routeId: 'cellar' }],
+  ])('reopens %s from another revision on the intro, keeping the clues that still exist', (_name, fields) => {
+    const kept = { ok: true, state: { ...initialState, clueIds: ['rope-burns'] } };
+
+    expect(decodeFields({ ...fields, contentRevision: CONTENT_REVISION + 1 })).toEqual(kept);
+    expect(decodeFields({ ...fields, contentRevision: undefined })).toEqual(kept);
+    // The same ids in a save of this revision are not expected to be missing.
+    expect(decodeFields(fields).ok).toBe(false);
+  });
+
+  it('still rejects another chapter from another revision as unknown content', () => {
+    expect(decodeFields({ ...envelope, chapterId: 'departure', contentRevision: CONTENT_REVISION + 1 })).toEqual({
+      ok: false,
+      reason: 'unknown-content',
+    });
+  });
+
   it('rejects a save from a newer game as an unsupported version', () => {
     expect(decodeFields({ ...envelope, version: SAVE_VERSION + 1 })).toEqual({
       ok: false,

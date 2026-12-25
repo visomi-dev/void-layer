@@ -256,7 +256,10 @@ describe('save slot', () => {
     expect(reduce(twice, { type: 'skip' }).clueIds).toEqual(['rope-burns']);
   });
 
-  it('claims again with the same outcome when the claim could not be stored', () => {
+  // Decided: a claim that could not be stored still plays, so the game works without storage.
+  // This holds only while rewards are idempotent, as a clue kept once is. Revisit it when a
+  // reward exists that can be counted twice.
+  it('claims again with the same outcome and no second reward when the claim could not be stored', () => {
     const { memory, store } = memoryStore();
     const slot = createSaveSlot(cast, store);
 
@@ -275,6 +278,94 @@ describe('save slot', () => {
     const again = reduce(receive(createSaveSlot(cast, store), reopened, BACK + 5), { type: 'skip' });
 
     expect(again).toMatchObject({ step: 'result', result: lost.result, clueIds: lost.clueIds });
+  });
+
+  it('is stale only when the store changed behind it', () => {
+    const { memory, store } = memoryStore();
+    const here = createSaveSlot(cast, store);
+    const there = createSaveSlot(cast, store);
+
+    expect(here.stale()).toBe(false);
+
+    here.load();
+    there.load();
+    here.save(atRoutes);
+
+    expect(here.stale()).toBe(false);
+    expect(there.stale()).toBe(true);
+
+    there.load();
+
+    expect(there.stale()).toBe(false);
+
+    // A write of its own that failed leaves the store as this slot knows it.
+    memory.failWrite = true;
+    here.save(atPreparation);
+
+    expect(here.stale()).toBe(false);
+  });
+
+  it('is not stale beside the save of a newer game it left alone', () => {
+    const { store } = memoryStore(newerSave);
+    const slot = createSaveSlot(cast, store);
+
+    slot.load();
+
+    expect(slot.stale()).toBe(false);
+
+    slot.save(atRoutes);
+
+    expect(slot.stale()).toBe(false);
+  });
+
+  it('does not claim again from a tab that missed the claim of another', () => {
+    const { memory, store } = memoryStore();
+    const here = createSaveSlot(cast, store);
+    const there = createSaveSlot(cast, store);
+
+    here.load();
+    here.save(away);
+
+    // Both tabs show the party back; the other one receives it first.
+    const behind = there.load().state;
+
+    receive(here, away, BACK);
+
+    const claimed = memory.text;
+
+    // The page checks before acting, and takes the stored game over instead of acting on its own.
+    expect(behind).toEqual(away);
+    expect(there.stale()).toBe(true);
+
+    const adopted = there.load().state;
+    const after = receive(there, adopted, BACK + 5);
+
+    expect(after).toBe(adopted);
+    expect(after).toMatchObject({ step: 'result', journey: { claimedAt: BACK }, clueIds: ['rope-burns'] });
+    expect(memory.text).toBe(claimed);
+    expect(memory.writes).toBe(2);
+  });
+
+  it('does not bring back from a stale tab the game another tab erased', () => {
+    const { memory, store } = memoryStore();
+    const here = createSaveSlot(cast, store);
+    const there = createSaveSlot(cast, store);
+
+    here.load();
+    here.save(away);
+    there.load();
+    here.save(reduce(away, { type: 'start-over' }));
+
+    expect(memory.text).toBeNull();
+    expect(there.stale()).toBe(true);
+
+    // The stale tab drops its action and shows the new game; saving that stores nothing.
+    const adopted = there.load();
+
+    expect(adopted).toEqual({ state: initialState, rejected: false });
+    expect(there.save(adopted.state)).toBe('saved');
+    expect(memory.text).toBeNull();
+    expect(memory.writes).toBe(1);
   });
 
   it('erases the journey with the saved game on starting over', () => {

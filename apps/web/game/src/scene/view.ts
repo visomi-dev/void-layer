@@ -108,6 +108,8 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
   let healths = new Map<string, HTMLElement>();
   let action: HTMLElement | null = null;
   let wait: {
+    readonly heading: HTMLElement;
+    readonly route: HTMLElement;
     readonly timeLeft: HTMLElement;
     readonly meter: HTMLProgressElement;
     readonly receive: HTMLElement;
@@ -174,28 +176,38 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
     ];
   }
 
-  /** The wait and the action that ends it. `updateAway` shows whichever applies. */
-  function away(state: SceneState) {
+  /** The wait and the action that ends it. `updateAway` fills them in and shows whichever applies. */
+  function away() {
+    const heading = element('h2');
+    const route = element('p');
     const timeLeft = element('p', '', 'time-left');
     const meter = element('progress');
     const receive = button(ui.receive, () => onIntent({ type: 'receive' }), 'primary');
 
     meter.max = 1;
     meter.setAttribute('aria-label', ui.journeyProgress);
-    wait = { timeLeft, meter, receive };
+    wait = { heading, route, timeLeft, meter, receive };
 
-    return [element('h2', ui.awayHeading), element('p', texts.routes[state.routeId!].name), timeLeft, meter, receive];
+    return [heading, route, timeLeft, meter, receive];
   }
 
-  function updateAway(journey: JourneyProgress) {
-    const { timeLeft, meter, receive } = wait!;
-    const text = fill(ui.timeLeft, { time: formatRemaining(journey.remainingMs) });
-
-    // Written only when the shown second changes.
-    if (timeLeft.textContent !== text) {
-      timeLeft.textContent = text;
+  /** Text is written only when it changes, so a tick that shows nothing new touches nothing. */
+  function write(node: HTMLElement, text: string) {
+    if (node.textContent !== text) {
+      node.textContent = text;
     }
+  }
 
+  /**
+   * Runs on every tick and never moves focus. The journey can also be replaced while the
+   * step stays the same, when another tab set out again, so the route is written here too.
+   */
+  function updateAway(state: SceneState, journey: JourneyProgress) {
+    const { heading, route, timeLeft, meter, receive } = wait!;
+
+    write(heading, journey.done ? ui.backHeading : ui.awayHeading);
+    write(route, texts.routes[state.routeId!].name);
+    write(timeLeft, fill(ui.timeLeft, { time: formatRemaining(journey.remainingMs) }));
     meter.value = journey.fraction;
     timeLeft.hidden = journey.done;
     receive.hidden = !journey.done;
@@ -318,7 +330,7 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
         return preparation(state);
       }
       case 'away': {
-        return away(state);
+        return away();
       }
       case 'combat': {
         return combat(snapshot);
@@ -389,6 +401,11 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
       if (changed) {
         const [heading, ...rest] = build(state, snapshot);
 
+        // The away step is filled in before it is shown, so its heading has its text when focused.
+        if (state.step === 'away' && journey) {
+          updateAway(state, journey);
+        }
+
         step.dataset['step'] = state.step;
         step.replaceChildren(heading, ...rest);
         controls.hidden = state.step === 'intro';
@@ -413,8 +430,8 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
         updateCombat(snapshot);
       }
 
-      if (state.step === 'away' && journey) {
-        updateAway(journey);
+      if (!changed && state.step === 'away' && journey) {
+        updateAway(state, journey);
       }
 
       const text = statusText(state, snapshot, journey) || notice;

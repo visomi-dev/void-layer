@@ -8,7 +8,7 @@ import { simulateExpedition } from './expedition';
 import { progress } from './expedition/journey';
 import { resolveLocale } from './messages';
 import { SAVE_KEY, createSaveSlot, createSaveStore } from './save';
-import { untilNextSecond } from './scene/countdown';
+import { clockTime, untilNextSecond } from './scene/countdown';
 import { randomSeed, seedFromSearch } from './scene/seed';
 import { createStage } from './scene/stage';
 import { attackPlayed, combatSnapshot, reduce } from './scene/state';
@@ -22,8 +22,11 @@ const PLAYBACK_MS = 6000;
 const MIN_TICK_MS = 120;
 const MAX_TICK_MS = 350;
 
-/** The one clock of the game. The rules never read it: every time they need is passed in from here. */
-const now = () => Date.now();
+/**
+ * The one clock of the game. The rules never read it: every time they need is passed in from
+ * here, already a time they accept, so an odd device clock cannot make painting throw.
+ */
+const now = () => clockTime(Date.now());
 const mount = document.querySelector<HTMLElement>('#game')!;
 const locale = resolveLocale(navigator.language);
 const cast = { chapter: firstScene, party: startingParty };
@@ -69,15 +72,25 @@ function paint() {
   return journey;
 }
 
-/** Paints and keeps the countdown going. `timer` is the only timer, so replacing it stops the wait. */
+/**
+ * Paints and keeps the away step ticking. `timer` is the only timer, so replacing it stops
+ * the wait. It goes on after the party is back: a clock moved backwards then takes the
+ * receive action away and resumes the countdown, instead of leaving an action that refuses.
+ */
 function show() {
   window.clearTimeout(timer);
 
   const journey = paint();
 
-  if (journey && !journey.done) {
+  if (journey) {
     timer = window.setTimeout(show, untilNextSecond(journey.remainingMs));
   }
+}
+
+/** Takes over the saved game as the store holds it now. */
+function adopt() {
+  state = restore();
+  show();
 }
 
 function apply(action: SceneAction) {
@@ -86,6 +99,10 @@ function apply(action: SceneAction) {
   state = reduce(state, action);
   // A progress that could not be saved is tried again on the next action and needs no message.
   // Receiving the party saves its claimed journey and outcome here, before any playback is scheduled.
+  // The playback runs even when that write fails, because the game must stay playable without
+  // storage. That is safe only while rewards are idempotent: the journey fixes the outcome and
+  // a clue is kept once, so claiming again after a reload pays nothing more. Revisit this when
+  // a reward exists that can be counted twice.
   notice = slot.save(state) === 'not-erased' ? texts[locale].ui.saveNotErased : '';
   show();
 
@@ -107,6 +124,16 @@ function apply(action: SceneAction) {
 }
 
 function onIntent(intent: Intent) {
+  // Another tab changed the saved game and its `storage` event has not arrived yet. Acting on
+  // what this tab still shows could claim a journey twice or bring back an erased game, so the
+  // intent is dropped and the stored game shown instead. Nothing here is atomic: two tabs
+  // acting at the same instant can still both write, and rewards stay deduplicated then.
+  if (slot.stale()) {
+    adopt();
+
+    return;
+  }
+
   if (intent.type === 'depart') {
     apply({ type: 'depart', preparationId: intent.preparationId, seed: fixedSeed ?? randomSeed(), now: now() });
 
@@ -144,8 +171,7 @@ window.addEventListener('storage', (event) => {
     return;
   }
 
-  state = restore();
-  show();
+  adopt();
 });
 
 document.documentElement.lang = locale;

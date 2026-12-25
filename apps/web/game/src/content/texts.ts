@@ -39,6 +39,7 @@ export type UiKey =
   | 'depart'
   | 'back'
   | 'awayHeading'
+  | 'backHeading'
   | 'timeLeft'
   | 'journeyProgress'
   | 'journeyBack'
@@ -92,6 +93,7 @@ const en: Texts = {
     depart: 'Set out',
     back: 'Back to the paths',
     awayHeading: 'The party is away',
+    backHeading: 'The party is back',
     timeLeft: 'Time left: {time}',
     journeyProgress: 'Expedition progress',
     journeyBack: 'The expedition is back.',
@@ -211,6 +213,7 @@ const es: Texts = {
     depart: 'Partir',
     back: 'Volver a los caminos',
     awayHeading: 'El grupo está fuera',
+    backHeading: 'El grupo ha vuelto',
     timeLeft: 'Tiempo restante: {time}',
     journeyProgress: 'Avance de la expedición',
     journeyBack: 'La expedición ha vuelto.',

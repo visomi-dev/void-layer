@@ -317,10 +317,15 @@ test.describe('closing the page', () => {
 
     await expect(page.getByText('Time left', { exact: false })).toBeHidden();
 
+    // The heading says so too, and the tick that changed it left the focus where it was.
+    await expect(heading(page, 'The party is back')).toBeVisible();
+
+    await expect(heading(page, text.away)).toBeHidden();
+
     // A page reopened after the return offers the same action.
     await page.reload();
 
-    await expect(heading(page, text.away)).toBeVisible();
+    await expect(heading(page, 'The party is back')).toBeVisible();
 
     await expect(page.getByRole('status')).toHaveText('The expedition is back.');
 

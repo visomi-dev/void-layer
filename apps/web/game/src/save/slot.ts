@@ -21,6 +21,14 @@ export type SaveSlot = {
   readonly load: () => Loaded;
   /** Stores the durable progress when it changed. A failed attempt is made again on the next call. */
   readonly save: (state: SceneState) => SaveOutcome;
+  /**
+   * Whether the store no longer holds what this slot last read or wrote: another tab saved
+   * or erased the game. The caller then loads again instead of saving over it.
+   *
+   * The storage has no compare-and-swap, so a change between this check and the write that
+   * follows is still overwritten. The check narrows that window; it does not close it.
+   */
+  readonly stale: () => boolean;
 };
 
 /** A game with nothing to remember is not stored at all. */
@@ -31,11 +39,14 @@ function isNewGame({ step, clueIds }: SceneState) {
 export function createSaveSlot(cast: Cast, store: SaveStore): SaveSlot {
   /** The text the store is known to hold for this game; `null` when it holds nothing of it. */
   let stored: string | null = null;
+  /** The text the store held when it was last read or written, whichever game it is of. */
+  let seen: string | null = null;
 
   function load(): Loaded {
     const text = store.read();
 
     stored = text;
+    seen = text;
 
     if (text === null) {
       return { state: initialState, rejected: false };
@@ -53,6 +64,7 @@ export function createSaveSlot(cast: Cast, store: SaveStore): SaveSlot {
       stored = null;
     } else if (store.clear()) {
       stored = null;
+      seen = null;
     }
 
     return { state: initialState, rejected: true };
@@ -71,12 +83,14 @@ export function createSaveSlot(cast: Cast, store: SaveStore): SaveSlot {
       }
 
       stored = text;
+      seen = text;
 
       return 'saved';
     }
 
     if (store.clear()) {
       stored = null;
+      seen = null;
 
       return 'saved';
     }
@@ -89,9 +103,10 @@ export function createSaveSlot(cast: Cast, store: SaveStore): SaveSlot {
     }
 
     stored = empty;
+    seen = empty;
 
     return 'saved';
   }
 
-  return { load, save };
+  return { load, save, stale: () => store.read() !== seen };
 }
