@@ -7,9 +7,10 @@
 //
 // The seed is drawn anew for every expedition. It identifies neither the person nor the device.
 
+import { CONTENT_REVISION } from '../content/first-scene';
 import { simulateExpedition } from '../expedition';
 import type { Chapter } from '../expedition';
-import { reduce } from '../scene/state';
+import { initialState, reduce } from '../scene/state';
 import type { Cast, SceneState, Step } from '../scene/state';
 
 export const SAVE_VERSION = 1;
@@ -19,6 +20,8 @@ type SavedStep = Exclude<Step, 'combat'>;
 /** The exact shape of a version 1 save. */
 export type SaveEnvelope = {
   readonly version: typeof SAVE_VERSION;
+  /** Revision of the content and simulation numbers the game was saved with. */
+  readonly contentRevision: number;
   readonly chapterId: string;
   readonly step: SavedStep;
   /** The last chosen route. Set on the preparation and result steps. */
@@ -51,7 +54,9 @@ type Migrated =
 /** Version 1 is the first format, so there is nothing to migrate from yet. */
 const migrations: Migrations = {};
 const savedSteps: readonly unknown[] = ['intro', 'routes', 'preparation', 'result'] satisfies SavedStep[];
-const envelopeKeys = ['version', 'chapterId', 'step', 'routeId', 'preparationId', 'seed', 'clueIds'];
+const requiredKeys = ['version', 'chapterId', 'step', 'routeId', 'preparationId', 'seed', 'clueIds'];
+/** Saves written before the content revision existed lack it; they count as another revision. */
+const envelopeKeys = [...requiredKeys, 'contentRevision'];
 const corrupt = { ok: false, reason: 'corrupt' } as const;
 const unknownContent = { ok: false, reason: 'unknown-content' } as const;
 const unsupportedVersion = { ok: false, reason: 'unsupported-version' } as const;
@@ -70,6 +75,11 @@ function isIdOrNull(value: unknown): value is string | null {
 
 function isSeed(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xff_ff_ff_ff;
+}
+
+/** Absent, never `null`: JSON has no `undefined`, so that is what a missing field reads as. */
+function isRevisionOrAbsent(value: unknown): value is number | undefined {
+  return value === undefined || Number.isSafeInteger(value);
 }
 
 function isIdList(value: unknown): value is readonly string[] {
@@ -104,29 +114,32 @@ export function migrate(saved: Fields, target: number, steps: Migrations): Migra
   return { ok: true, fields };
 }
 
+type Envelope = Omit<SaveEnvelope, 'contentRevision' | 'version'> & { readonly contentRevision: number | undefined };
+
 /** Checks the type of every field, and that no field is missing or added. */
-function readEnvelope(fields: Fields): Omit<SaveEnvelope, 'version'> | null {
-  if (Object.keys(fields).length !== envelopeKeys.length || envelopeKeys.some((key) => !Object.hasOwn(fields, key))) {
+function readEnvelope(fields: Fields): Envelope | null {
+  if (
+    Object.keys(fields).some((key) => !envelopeKeys.includes(key)) ||
+    requiredKeys.some((key) => !Object.hasOwn(fields, key))
+  ) {
     return null;
   }
 
-  const { chapterId, step, routeId, preparationId, seed, clueIds } = fields;
+  const { contentRevision, chapterId, step, routeId, preparationId, seed, clueIds } = fields;
 
-  return typeof chapterId === 'string' &&
+  return isRevisionOrAbsent(contentRevision) &&
+    typeof chapterId === 'string' &&
     isSavedStep(step) &&
     isIdOrNull(routeId) &&
     isIdOrNull(preparationId) &&
     (seed === null || isSeed(seed)) &&
     isIdList(clueIds)
-    ? { chapterId, step, routeId, preparationId, seed, clueIds }
+    ? { contentRevision, chapterId, step, routeId, preparationId, seed, clueIds }
     : null;
 }
 
 /** Every stored id must still exist in the chapter as it is today. */
-function isKnownContent(
-  chapter: Chapter,
-  { chapterId, routeId, preparationId, clueIds }: Omit<SaveEnvelope, 'version'>,
-) {
+function isKnownContent(chapter: Chapter, { chapterId, routeId, preparationId, clueIds }: Envelope) {
   return (
     chapterId === chapter.id &&
     (routeId === null || chapter.routes.some(({ id }) => id === routeId)) &&
@@ -142,10 +155,15 @@ function restore({ chapter, party }: Cast, fields: Fields): Decoded {
     return corrupt;
   }
 
-  const { step, routeId, preparationId, seed, clueIds } = envelope;
+  const { contentRevision, step, routeId, preparationId, seed, clueIds } = envelope;
 
   // Only the result step has an expedition behind it, and it needs the route it took.
   if ((step === 'result') !== (seed !== null) || (step !== 'intro' && step !== 'routes' && routeId === null)) {
+    return corrupt;
+  }
+
+  // Nothing has been chosen yet on the intro.
+  if (step === 'intro' && (routeId !== null || preparationId !== null)) {
     return corrupt;
   }
 
@@ -157,6 +175,12 @@ function restore({ chapter, party }: Cast, fields: Fields): Decoded {
 
   if (seed === null || routeId === null) {
     return { ok: true, state };
+  }
+
+  // With other numbers the seed could tell another outcome than the one the player saw, and
+  // contradict the clues already earned. The result is dropped; the clues are kept.
+  if (contentRevision !== CONTENT_REVISION) {
+    return { ok: true, state: { ...initialState, clueIds } };
   }
 
   const result = simulateExpedition({ chapter, party, routeId, preparationId, seed });
@@ -172,6 +196,7 @@ export function encode({ chapter }: Cast, state: SceneState): string {
   const step = settled.step === 'combat' ? 'routes' : settled.step;
   const envelope: SaveEnvelope = {
     version: SAVE_VERSION,
+    contentRevision: CONTENT_REVISION,
     chapterId: chapter.id,
     step,
     routeId: settled.routeId,

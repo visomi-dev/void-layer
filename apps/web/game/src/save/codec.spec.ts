@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { firstScene, startingParty } from '../content/first-scene';
+import { CONTENT_REVISION, firstScene, startingParty } from '../content/first-scene';
 import { simulateExpedition } from '../expedition';
 import { initialState, reduce } from '../scene/state';
 import type { SceneAction, SceneState } from '../scene/state';
@@ -20,6 +20,7 @@ const toCombat: readonly SceneAction[] = [
 ];
 const envelope = {
   version: 1,
+  contentRevision: CONTENT_REVISION,
   chapterId: 'arrival',
   step: 'result',
   routeId: 'ash-stair',
@@ -95,6 +96,36 @@ describe('save codec', () => {
     expect(loaded).toEqual({ ok: true, state: play([...toCombat, { type: 'skip' }]) });
   });
 
+  it.each([
+    ['from another revision', { ...envelope, contentRevision: CONTENT_REVISION + 1 }],
+    ['from before the revision was saved', { ...envelope, contentRevision: undefined }],
+  ])('reopens a result %s on the intro, keeping its clues', (_name, fields) => {
+    expect(decodeFields(fields)).toEqual({ ok: true, state: { ...initialState, clueIds: ['rope-burns'] } });
+    // The clue of the dropped result is not granted again: only the stored ones are kept.
+    expect(decodeFields({ ...fields, clueIds: [] })).toEqual({ ok: true, state: initialState });
+  });
+
+  it('restores the steps without a result from any revision', () => {
+    const atRoutes = play([...toCombat, { type: 'skip' }, { type: 'return' }]);
+    const fields = { ...JSON.parse(encode(cast, atRoutes)), contentRevision: CONTENT_REVISION + 1 };
+
+    expect(decodeFields(fields)).toEqual({ ok: true, state: atRoutes });
+  });
+
+  it('restores and saves again an intro that keeps its clues', () => {
+    const state = { ...initialState, clueIds: ['rope-burns'] };
+
+    expect(decode(cast, encode(cast, state))).toEqual({ ok: true, state });
+    expect(reduce(state, { type: 'begin' })).toMatchObject({ step: 'routes', clueIds: ['rope-burns'] });
+  });
+
+  it('tells a different outcome with another seed, as the reload check in the E2E relies on', () => {
+    const risky = { ...cast, routeId: 'bell-gallery', preparationId: 'bind-wounds' };
+
+    expect(simulateExpedition({ ...risky, seed: 2 }).outcome).toBe('victory');
+    expect(simulateExpedition({ ...risky, seed: 3 }).outcome).toBe('defeat');
+  });
+
   it.each(['', '{', 'null', '[]', '"text"', '7', 'true'])('rejects %j as corrupt', (text) => {
     expect(decode(cast, text)).toEqual({ ok: false, reason: 'corrupt' });
   });
@@ -105,6 +136,9 @@ describe('save codec', () => {
     ['a fractional version', { ...envelope, version: 1.5 }],
     ['version zero', { ...envelope, version: 0 }],
     ['a missing field', { ...envelope, clueIds: undefined }],
+    ['a text content revision', { ...envelope, contentRevision: '1' }],
+    ['a fractional content revision', { ...envelope, contentRevision: 1.5 }],
+    ['an empty content revision', { ...envelope, contentRevision: null }],
     ['an extra field', { ...envelope, name: 'someone' }],
     ['a numeric chapter', { ...envelope, chapterId: 1 }],
     ['an unknown step', { ...envelope, step: 'ending' }],
@@ -119,6 +153,8 @@ describe('save codec', () => {
     ['a result without a route', { ...envelope, routeId: null }],
     ['a seed outside the result', { ...envelope, step: 'routes' }],
     ['a preparation step without a route', { ...envelope, step: 'preparation', seed: null, routeId: null }],
+    ['an intro with a route', { ...envelope, step: 'intro', seed: null, preparationId: null }],
+    ['an intro with a preparation', { ...envelope, step: 'intro', seed: null, routeId: null }],
     ['clues that are not a list', { ...envelope, clueIds: 'rope-burns' }],
     ['a clue that is not text', { ...envelope, clueIds: [1] }],
     ['a repeated clue', { ...envelope, clueIds: ['rope-burns', 'rope-burns'] }],

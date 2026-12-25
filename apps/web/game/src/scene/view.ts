@@ -267,6 +267,8 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
     });
 
     controls.replaceChildren(open, dialog);
+
+    return dialog;
   }
 
   function build(state: SceneState, snapshot: CombatSnapshot) {
@@ -332,7 +334,7 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
       : '';
   }
 
-  startOver();
+  const startOverDialog = startOver();
 
   return {
     /** `notice` is said in the live region while the scene itself has nothing to say. */
@@ -345,6 +347,12 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
         step.dataset['step'] = state.step;
         step.replaceChildren(heading, ...rest);
         controls.hidden = state.step === 'intro';
+
+        // Another tab can start over while this one is still asking. A modal dialog left open
+        // inside the hidden controls would keep the page inert with nothing to answer.
+        if (controls.hidden) {
+          startOverDialog.close();
+        }
 
         // Moving focus to the new heading keeps keyboard and screen reader users in place.
         // The first render leaves focus alone so the page loads like any other document.

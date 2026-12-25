@@ -1,2 +1,2 @@
-export { decode, encode } from './codec';
-export { createSaveStore } from './storage';
+export { createSaveSlot } from './slot';
+export { SAVE_KEY, createSaveStore } from './storage';

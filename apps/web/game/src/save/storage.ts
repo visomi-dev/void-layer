@@ -9,8 +9,10 @@ export type SaveStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>;
 export type SaveStore = {
   /** The saved text, or `null` when there is none or it cannot be read. */
   readonly read: () => string | null;
-  readonly write: (text: string) => void;
-  readonly clear: () => void;
+  /** `false` when the text could not be stored; whatever was saved before is still there. */
+  readonly write: (text: string) => boolean;
+  /** `false` when the saved text could not be removed. */
+  readonly clear: () => boolean;
 };
 
 /**
@@ -18,19 +20,27 @@ export type SaveStore = {
  * `localStorage` property itself fails where site data is blocked.
  */
 export function createSaveStore(open: () => SaveStorage | undefined): SaveStore {
-  function attempt<Value>(use: (storage: SaveStorage) => Value): Value | null {
+  function attempt<Value>(use: (storage: SaveStorage) => Value, failed: Value): Value {
     try {
       const storage = open();
 
-      return storage ? use(storage) : null;
+      return storage ? use(storage) : failed;
     } catch {
-      return null;
+      return failed;
     }
   }
 
+  function change(use: (storage: SaveStorage) => void): boolean {
+    return attempt((storage) => {
+      use(storage);
+
+      return true;
+    }, false);
+  }
+
   return {
-    read: () => attempt((storage) => storage.getItem(SAVE_KEY)),
-    write: (text) => void attempt((storage) => storage.setItem(SAVE_KEY, text)),
-    clear: () => void attempt((storage) => storage.removeItem(SAVE_KEY)),
+    read: () => attempt<string | null>((storage) => storage.getItem(SAVE_KEY), null),
+    write: (text) => change((storage) => storage.setItem(SAVE_KEY, text)),
+    clear: () => change((storage) => storage.removeItem(SAVE_KEY)),
   };
 }

@@ -214,20 +214,63 @@ test.describe('closing the page', () => {
 
   test('during the combat reopens on its outcome', { tag: ['@game', '@gateway'] }, async ({ page }) => {
     const [{ text }] = languages;
+    const start = new Date('2026-01-01T00:00:00Z');
+
+    // The page runs on a controlled clock, so the combat can be held at its very start.
+    await page.clock.install({ time: start });
 
     await page.goto(sceneUrl);
 
-    await setOut(page, text);
+    await page.getByRole('button', { name: text.begin }).click();
+
+    await page.getByRole('radio', { name: 'The Bell Gallery', exact: true }).check();
+
+    await page.getByRole('button', { name: text.chooseRoute }).click();
+
+    await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
+
+    await page.getByRole('button', { name: text.depart }).click();
+
+    // With time stopped the combat cannot play itself out before the page is left.
+    await expect(heading(page, 'The expedition')).toBeVisible();
 
     await expect(page.getByRole('button', { name: 'Skip to the outcome' })).toBeVisible();
 
-    await page.reload();
+    // Seed 2 wins this route and seed 3 loses it. The reopened page shows the saved
+    // victory, so the outcome comes from the saved seed and not from the address.
+    await page.goto('/play/?seed=3');
 
     await expect(heading(page, text.result)).toBeVisible();
 
     await expect(page.getByRole('status')).toHaveText(text.victory);
 
-    await expect(page.getByText(text.safeClue)).toBeVisible();
+    await expect(page.getByText('The first toll')).toBeVisible();
+  });
+
+  test('follows the game another tab saves and erases', { tag: ['@game', '@gateway'] }, async ({ context, page }) => {
+    const [{ text }] = languages;
+    const other = await context.newPage();
+
+    await page.goto(sceneUrl);
+
+    await other.goto(sceneUrl);
+
+    await page.getByRole('button', { name: text.begin }).click();
+
+    await expect(heading(other, text.routes)).toBeVisible();
+
+    await other.getByRole('button', { name: text.startOver, exact: true }).click();
+
+    await other.getByRole('button', { name: text.confirm }).click();
+
+    await expect(heading(other, text.intro)).toBeVisible();
+
+    // The first tab does not keep its old screen, from which it would save the erased game again.
+    await expect(heading(page, text.intro)).toBeVisible();
+
+    const erased = await savedGame(page);
+
+    expect(erased).toBeNull();
   });
 
   test('plays without saving when the storage is blocked', { tag: ['@game', '@gateway'] }, async ({ page }) => {

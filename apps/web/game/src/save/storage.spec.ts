@@ -26,12 +26,12 @@ describe('save store', () => {
     expect(SAVE_KEY).toBe('void-layer:save');
     expect(store.read()).toBeNull();
 
-    store.write('saved');
+    expect(store.write('saved')).toBe(true);
 
     expect([...storage.items]).toEqual([[SAVE_KEY, 'saved']]);
     expect(store.read()).toBe('saved');
 
-    store.clear();
+    expect(store.clear()).toBe(true);
 
     expect(storage.items.size).toBe(0);
     expect(store.read()).toBeNull();
@@ -41,12 +41,12 @@ describe('save store', () => {
     ['is missing', () => undefined],
     ['cannot be opened', failing],
     ['fails on every call', () => ({ getItem: failing, setItem: failing, removeItem: failing })],
-  ])('plays without saving when the storage %s', (_name, open) => {
+  ])('reports that nothing was saved or erased when the storage %s', (_name, open) => {
     const store = createSaveStore(open);
 
     expect(store.read()).toBeNull();
-    expect(() => store.write('saved')).not.toThrow();
-    expect(() => store.clear()).not.toThrow();
+    expect(store.write('saved')).toBe(false);
+    expect(store.clear()).toBe(false);
   });
 
   it('keeps reading when writing fails because the storage is full', () => {
@@ -55,7 +55,7 @@ describe('save store', () => {
 
     storage.items.set(SAVE_KEY, 'older');
 
-    expect(() => store.write('newer')).not.toThrow();
+    expect(store.write('newer')).toBe(false);
     expect(store.read()).toBe('older');
   });
 });

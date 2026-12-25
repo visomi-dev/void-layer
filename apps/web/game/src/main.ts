@@ -6,10 +6,10 @@ import { firstScene, startingParty } from './content/first-scene';
 import { texts } from './content/texts';
 import { simulateExpedition } from './expedition';
 import { resolveLocale } from './messages';
-import { createSaveStore, decode, encode } from './save';
+import { SAVE_KEY, createSaveSlot, createSaveStore } from './save';
 import { randomSeed, seedFromSearch } from './scene/seed';
 import { createStage } from './scene/stage';
-import { attackPlayed, combatSnapshot, initialState, reduce } from './scene/state';
+import { attackPlayed, combatSnapshot, reduce } from './scene/state';
 import { createView } from './scene/view';
 import type { Stage } from './scene/stage';
 import type { SceneAction, SceneState } from './scene/state';
@@ -26,7 +26,10 @@ const cast = { chapter: firstScene, party: startingParty };
 // `?seed=<n>` fixes the expeditions that set out from now on. It does not replace a saved
 // game: a restored result keeps the seed it was fought with.
 const fixedSeed = seedFromSearch(location.search);
-const store = createSaveStore(() => window.localStorage);
+const slot = createSaveSlot(
+  cast,
+  createSaveStore(() => window.localStorage),
+);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const view = createView({
   step: document.querySelector<HTMLElement>('#step')!,
@@ -36,47 +39,18 @@ const view = createView({
   chapter: firstScene,
   onIntent,
 });
-let saved = store.read();
-/** Shown until the first action when the saved game was rejected. */
+/** About the saved game: it was rejected, or could not be erased. Shown until the next action. */
 let notice = '';
 let state = restore();
 let stage: Stage | undefined;
 let timer: number | undefined;
 
 function restore(): SceneState {
-  if (saved === null) {
-    return initialState;
-  }
+  const loaded = slot.load();
 
-  const loaded = decode(cast, saved);
+  notice = loaded.rejected ? texts[locale].ui.saveRejected : '';
 
-  if (loaded.ok) {
-    return loaded.state;
-  }
-
-  // A save that cannot be used is dropped, so the new game is the one kept from here on.
-  store.clear();
-  saved = null;
-  notice = texts[locale].ui.saveRejected;
-
-  return initialState;
-}
-
-/** Saves after a transition, only when the durable progress changed. A new game needs no save. */
-function persist() {
-  const text = state === initialState ? null : encode(cast, state);
-
-  if (text === saved) {
-    return;
-  }
-
-  if (text === null) {
-    store.clear();
-  } else {
-    store.write(text);
-  }
-
-  saved = text;
+  return loaded.state;
 }
 
 function paint() {
@@ -92,8 +66,8 @@ function apply(action: SceneAction) {
   const before = state;
 
   state = reduce(state, action);
-  notice = '';
-  persist();
+  // A progress that could not be saved is tried again on the next action and needs no message.
+  notice = slot.save(state) === 'not-erased' ? texts[locale].ui.saveNotErased : '';
   window.clearTimeout(timer);
   paint();
 
@@ -139,6 +113,18 @@ async function startStage() {
   mount.parentElement!.dataset['rendered'] = '';
   paint();
 }
+
+// Another tab saved or erased the game. This tab takes it over instead of going on from
+// what it had and overwriting it. `key` is null when the whole storage was cleared.
+window.addEventListener('storage', (event) => {
+  if (event.key !== SAVE_KEY && event.key !== null) {
+    return;
+  }
+
+  window.clearTimeout(timer);
+  state = restore();
+  paint();
+});
 
 document.documentElement.lang = locale;
 paint();
