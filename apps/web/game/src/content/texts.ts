@@ -38,6 +38,12 @@ export type UiKey =
   | 'noPreparationDescription'
   | 'depart'
   | 'back'
+  | 'awayHeading'
+  | 'backHeading'
+  | 'timeLeft'
+  | 'journeyProgress'
+  | 'journeyBack'
+  | 'receive'
   | 'combatHeading'
   | 'combatHint'
   | 'skip'
@@ -86,6 +92,12 @@ const en: Texts = {
     noPreparationDescription: 'No time lost. Nothing gained.',
     depart: 'Set out',
     back: 'Back to the paths',
+    awayHeading: 'The party is away',
+    backHeading: 'The party is back',
+    timeLeft: 'Time left: {time}',
+    journeyProgress: 'Expedition progress',
+    journeyBack: 'The expedition is back.',
+    receive: 'See what happened',
     combatHeading: 'The expedition',
     combatHint: 'The party fights by itself. Watch, or skip to the outcome.',
     skip: 'Skip to the outcome',
@@ -200,6 +212,12 @@ const es: Texts = {
     noPreparationDescription: 'No pierdes tiempo. No ganas nada.',
     depart: 'Partir',
     back: 'Volver a los caminos',
+    awayHeading: 'El grupo está fuera',
+    backHeading: 'El grupo ha vuelto',
+    timeLeft: 'Tiempo restante: {time}',
+    journeyProgress: 'Avance de la expedición',
+    journeyBack: 'La expedición ha vuelto.',
+    receive: 'Ver qué pasó',
     combatHeading: 'La expedición',
     combatHint: 'El grupo pelea solo. Observa, o salta al desenlace.',
     skip: 'Saltar al desenlace',

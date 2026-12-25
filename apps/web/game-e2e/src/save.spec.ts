@@ -4,6 +4,9 @@ import type { Page } from '@playwright/test';
 // The seed fixes every expedition, so the safe route is won with the first preparation.
 const sceneUrl = '/play/?seed=2';
 const saveKey = 'void-layer:save';
+// A journey takes this long; the tests move the page clock or the saved journey instead of waiting.
+const journeyTime = '30:00';
+const journeyMs = 30 * 60_000;
 
 const languages = [
   {
@@ -15,6 +18,9 @@ const languages = [
       safeRoute: 'The Ash Stair',
       chooseRoute: 'Take this path',
       depart: 'Set out',
+      away: 'The party is away',
+      back: 'The party is back',
+      receive: 'See what happened',
       result: 'Aftermath',
       victory: 'The party returns with what it found.',
       safeClue: 'Rope burns',
@@ -38,6 +44,9 @@ const languages = [
       safeRoute: 'La Escalera de Ceniza',
       chooseRoute: 'Tomar este camino',
       depart: 'Partir',
+      away: 'El grupo está fuera',
+      back: 'El grupo ha vuelto',
+      receive: 'Ver qué pasó',
       result: 'Lo que queda',
       victory: 'El grupo regresa con lo que encontró.',
       safeClue: 'Quemaduras de cuerda',
@@ -64,7 +73,7 @@ function savedGame(page: Page) {
   return page.evaluate((key) => localStorage.getItem(key), saveKey);
 }
 
-/** Takes the safe route with the preselected preparation, up to the start of the combat. */
+/** Takes the safe route with the preselected preparation and sets out; the party is then away. */
 async function setOut(page: Page, text: Text) {
   await page.getByRole('button', { name: text.begin }).click();
 
@@ -73,6 +82,35 @@ async function setOut(page: Page, text: Text) {
   await page.getByRole('button', { name: text.chooseRoute }).click();
 
   await page.getByRole('button', { name: text.depart }).click();
+
+  await expect(heading(page, text.away)).toBeFocused();
+}
+
+/**
+ * Brings the party back without a page clock: the saved journey is moved into the past and
+ * the page reopened on it, as after half an hour away. Then the party is received.
+ *
+ * A combat that plays itself is drawn frame by frame. On a page clock those frames come from
+ * timers the browser does not pace, and leaving the page afterwards takes several seconds
+ * with the software renderer of the phone project: enough to run a test out of time. Tests
+ * that reload after a played combat therefore run on the real clock.
+ */
+async function receiveAfterTheWait(page: Page, text: Text) {
+  await page.evaluate(
+    ([key, elapsedMs]) => {
+      const saved = JSON.parse(localStorage.getItem(key) ?? '') as { journey: { startedAt: number } };
+
+      saved.journey.startedAt -= elapsedMs;
+      localStorage.setItem(key, JSON.stringify(saved));
+    },
+    [saveKey, journeyMs] as const,
+  );
+
+  await page.reload();
+
+  await expect(heading(page, text.back)).toBeVisible();
+
+  await page.getByRole('button', { name: text.receive }).click();
 }
 
 test.use({ viewport: { width: 360, height: 640 } });
@@ -85,6 +123,8 @@ for (const { locale, text } of languages) {
       await page.goto(sceneUrl);
 
       await setOut(page, text);
+
+      await receiveAfterTheWait(page, text);
 
       await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
@@ -146,6 +186,8 @@ for (const { locale, text } of languages) {
       await expect(startOver).toBeHidden();
 
       await setOut(page, text);
+
+      await receiveAfterTheWait(page, text);
 
       await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 
@@ -231,6 +273,12 @@ test.describe('closing the page', () => {
 
     await page.getByRole('button', { name: text.depart }).click();
 
+    await expect(heading(page, text.away)).toBeVisible();
+
+    await page.clock.fastForward(journeyTime);
+
+    await page.getByRole('button', { name: text.receive }).click();
+
     // With time stopped the combat cannot play itself out before the page is left.
     await expect(heading(page, 'The expedition')).toBeVisible();
 
@@ -245,6 +293,102 @@ test.describe('closing the page', () => {
     await expect(page.getByRole('status')).toHaveText(text.victory);
 
     await expect(page.getByText('The first toll')).toBeVisible();
+  });
+
+  test('waits out a journey across reloads and resolves it once', { tag: ['@game', '@gateway'] }, async ({ page }) => {
+    const [{ text }] = languages;
+    const start = new Date('2026-01-01T00:00:00Z');
+    const receive = page.getByRole('button', { name: text.receive });
+
+    // The stopped clock moves only when the test moves it, so the time left is exact.
+    await page.clock.install({ time: start });
+
+    await page.goto(sceneUrl);
+
+    await page.getByRole('button', { name: text.begin }).click();
+
+    await page.getByRole('radio', { name: text.safeRoute, exact: true }).check();
+
+    await page.getByRole('button', { name: text.chooseRoute }).click();
+
+    await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
+
+    await page.getByRole('button', { name: text.depart }).click();
+
+    await expect(heading(page, text.away)).toBeFocused();
+
+    await expect(page.getByText('Time left: 30:00')).toBeVisible();
+
+    await page.clock.fastForward('10:00');
+
+    await expect(page.getByText('Time left: 20:00')).toBeVisible();
+
+    // Closing the page does not stop the journey or bring it back early.
+    await page.reload();
+
+    await expect(heading(page, text.away)).toBeVisible();
+
+    await expect(page.getByText('Time left: 20:00')).toBeVisible();
+
+    await expect(receive).toBeHidden();
+
+    await expect(page.getByRole('status')).toBeEmpty();
+
+    await page.clock.fastForward('20:00');
+
+    await expect(page.getByRole('status')).toHaveText('The expedition is back.');
+
+    await expect(page.getByText('Time left', { exact: false })).toBeHidden();
+
+    // The heading says so too, and the tick that changed it left the focus where it was.
+    await expect(heading(page, 'The party is back')).toBeVisible();
+
+    await expect(heading(page, text.away)).toBeHidden();
+
+    // A page reopened after the return offers the same action.
+    await page.reload();
+
+    await expect(heading(page, 'The party is back')).toBeVisible();
+
+    await expect(page.getByRole('status')).toHaveText('The expedition is back.');
+
+    await receive.click();
+
+    // With time stopped the combat does not play itself out; the claim is saved already.
+    await expect(heading(page, 'The expedition')).toBeFocused();
+
+    const claimed = await savedGame(page);
+
+    expect(JSON.parse(claimed ?? '{}')).toMatchObject({
+      step: 'result',
+      journey: { claimedAt: start.getTime() + 3_600_000 + 1_800_000 },
+      clueIds: ['rope-burns'],
+    });
+
+    await page.getByRole('button', { name: 'Skip to the outcome' }).click();
+
+    await expect(heading(page, text.result)).toBeFocused();
+
+    await expect(page.getByRole('status')).toHaveText(text.victory);
+
+    await expect(page.getByText(text.safeClue)).toBeVisible();
+
+    // Reopening after the claim shows the result again and resolves nothing more.
+    await page.reload();
+
+    await expect(heading(page, text.result)).toBeVisible();
+
+    await expect(page.getByRole('status')).toHaveText(text.victory);
+
+    await expect(receive).toBeHidden();
+
+    const reopened = await savedGame(page);
+
+    expect(reopened).toBe(claimed);
+
+    await page.getByRole('button', { name: text.returnToCrossing }).click();
+
+    await expect(page.getByText(text.clues, { exact: true })).toBeVisible();
   });
 
   test('follows the game another tab saves and erases', { tag: ['@game', '@gateway'] }, async ({ context, page }) => {
@@ -287,9 +431,19 @@ test.describe('closing the page', () => {
       });
     });
 
+    // Nothing is saved here, so only a page clock can wait the journey out. Leaving the page
+    // after a combat played on that clock is slow (see `receiveAfterTheWait`), hence the time.
+    test.slow();
+
+    await page.clock.install();
+
     await page.goto(sceneUrl);
 
     await setOut(page, text);
+
+    await page.clock.fastForward(journeyTime);
+
+    await page.getByRole('button', { name: text.receive }).click();
 
     await expect(heading(page, text.result)).toBeFocused({ timeout: 15_000 });
 

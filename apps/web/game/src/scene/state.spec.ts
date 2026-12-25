@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Chapter, Combatant, ExpeditionResult } from '../expedition';
+import { journeyConfig } from '../expedition/journey';
 
 import { attackPlayed, combatSnapshot, initialState, reduce, sameRoster } from './state';
 import type { SceneAction, SceneState } from './state';
@@ -71,11 +72,23 @@ function play(actions: readonly SceneAction[], from: SceneState = initialState) 
   return actions.reduce(reduce, from);
 }
 
-const depart: readonly SceneAction[] = [
+const SET_OUT = 1_000_000;
+const BACK = SET_OUT + journeyConfig.durationMs;
+const journey = {
+  routeId: 'low',
+  preparationId: 'rest',
+  seed: 7,
+  startedAt: SET_OUT,
+  durationMs: journeyConfig.durationMs,
+  claimedAt: null,
+};
+const setOut: readonly SceneAction[] = [
   { type: 'begin' },
   { type: 'choose-route', routeId: 'low' },
-  { type: 'depart', preparationId: 'rest', seed: 7, result: victory },
+  { type: 'depart', preparationId: 'rest', seed: 7, now: SET_OUT },
 ];
+/** Up to the start of the combat: the party sets out, comes back and is received. */
+const depart: readonly SceneAction[] = [...setOut, { type: 'receive', now: BACK, result: victory }];
 
 describe('scene state', () => {
   it('walks from the intro to the combat', () => {
@@ -86,6 +99,7 @@ describe('scene state', () => {
       step: 'combat',
       routeId: 'low',
       preparationId: 'rest',
+      journey: { ...journey, claimedAt: BACK },
       seed: 7,
       result: victory,
       played: 0,
@@ -96,7 +110,8 @@ describe('scene state', () => {
   it('ignores actions that do not belong to the current step', () => {
     const ignored: readonly SceneAction[] = [
       { type: 'choose-route', routeId: 'low' },
-      { type: 'depart', preparationId: null, seed: 7, result: victory },
+      { type: 'depart', preparationId: null, seed: 7, now: SET_OUT },
+      { type: 'receive', now: BACK, result: victory },
       { type: 'advance' },
       { type: 'skip' },
       { type: 'return' },
@@ -160,7 +175,8 @@ describe('scene state', () => {
     const state = play([
       { type: 'begin' },
       { type: 'choose-route', routeId: 'high' },
-      { type: 'depart', preparationId: null, seed: 7, result: defeat },
+      { type: 'depart', preparationId: null, seed: 7, now: SET_OUT },
+      { type: 'receive', now: BACK, result: defeat },
       { type: 'skip' },
     ]);
 
@@ -183,7 +199,7 @@ describe('scene state', () => {
     expect(reduce(first, { type: 'return' })).toMatchObject({ step: 'routes', result: null, clueIds: ['mark'] });
 
     const again = play(
-      [{ type: 'return' }, { type: 'choose-route', routeId: 'low' }, depart[2], { type: 'skip' }],
+      [{ type: 'return' }, { type: 'choose-route', routeId: 'low' }, ...depart.slice(2), { type: 'skip' }],
       first,
     );
 
@@ -198,11 +214,118 @@ describe('scene state', () => {
     for (const state of [
       play(depart.slice(0, 1)),
       play(depart.slice(0, 2)),
+      play(setOut),
       fighting,
       play([{ type: 'skip' }], fighting),
     ]) {
       expect(reduce(state, { type: 'start-over' })).toBe(initialState);
     }
+  });
+});
+
+describe('journey', () => {
+  const away = play(setOut);
+
+  it('sets out into the wait without deciding the expedition', () => {
+    expect(away).toEqual({
+      step: 'away',
+      routeId: 'low',
+      preparationId: 'rest',
+      journey,
+      result: null,
+      seed: null,
+      played: 0,
+      clueIds: [],
+    });
+  });
+
+  it('keeps the choice of leaving unprepared', () => {
+    const unprepared = play([...setOut.slice(0, 2), { type: 'depart', preparationId: null, seed: 7, now: SET_OUT }]);
+
+    expect(unprepared).toMatchObject({ step: 'away', preparationId: null, journey: { preparationId: null } });
+  });
+
+  it('does not receive the party before it is back', () => {
+    expect(reduce(away, { type: 'receive', now: SET_OUT, result: victory })).toBe(away);
+    expect(reduce(away, { type: 'receive', now: BACK - 1, result: victory })).toBe(away);
+  });
+
+  it('claims the journey when the party is received, then plays the combat to the result', () => {
+    const received = reduce(away, { type: 'receive', now: BACK + 5, result: victory });
+
+    expect(received).toMatchObject({
+      step: 'combat',
+      journey: { ...journey, claimedAt: BACK + 5 },
+      seed: 7,
+      result: victory,
+      played: 0,
+      clueIds: [],
+    });
+    expect(reduce(received, { type: 'skip' })).toMatchObject({
+      step: 'result',
+      journey: { ...journey, claimedAt: BACK + 5 },
+      clueIds: ['mark'],
+    });
+  });
+
+  it('resolves once when the party is received twice', () => {
+    const once = reduce(away, { type: 'receive', now: BACK, result: victory });
+    const atResult = reduce(once, { type: 'skip' });
+
+    expect(reduce(once, { type: 'receive', now: BACK + 1, result: victory })).toBe(once);
+    expect(reduce(atResult, { type: 'receive', now: BACK + 1, result: victory })).toBe(atResult);
+    // Even back on the wait, a claimed record yields nothing more.
+    const waitingAgain: SceneState = { ...atResult, step: 'away' };
+
+    expect(reduce(waitingAgain, { type: 'receive', now: BACK + 1, result: defeat })).toBe(waitingAgain);
+  });
+
+  it('lets nothing but the return or starting over end the wait', () => {
+    const ignored: readonly SceneAction[] = [
+      { type: 'begin' },
+      { type: 'choose-route', routeId: 'high' },
+      { type: 'depart', preparationId: null, seed: 8, now: BACK },
+      { type: 'advance' },
+      { type: 'skip' },
+      { type: 'return' },
+    ];
+
+    for (const action of ignored) {
+      expect(reduce(away, action)).toBe(away);
+    }
+  });
+
+  it('does not set out while another journey holds the only place', () => {
+    const held = { ...play(setOut.slice(0, 2)), journey };
+
+    expect(journeyConfig.maxConcurrent).toBe(1);
+    expect(reduce(held, { type: 'depart', preparationId: null, seed: 8, now: BACK })).toBe(held);
+  });
+
+  it('drops the claimed journey with its result, and all of it on starting over', () => {
+    const atResult = play([...depart, { type: 'skip' }]);
+
+    expect(reduce(atResult, { type: 'return' }).journey).toBeNull();
+    expect(reduce(atResult, { type: 'choose-route', routeId: 'high' }).journey).toBeNull();
+    expect(reduce(atResult, { type: 'start-over' })).toBe(initialState);
+    expect(reduce(away, { type: 'start-over' })).toBe(initialState);
+  });
+
+  it('sets out again after a result', () => {
+    const again = play(
+      [
+        { type: 'choose-route', routeId: 'high' },
+        { type: 'depart', preparationId: null, seed: 9, now: BACK + 10 },
+      ],
+      play([...depart, { type: 'skip' }]),
+    );
+
+    expect(again).toMatchObject({
+      step: 'away',
+      journey: { routeId: 'high', preparationId: null, seed: 9, startedAt: BACK + 10, claimedAt: null },
+      result: null,
+      clueIds: ['mark'],
+    });
   });
 });
 

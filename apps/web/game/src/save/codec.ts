@@ -1,35 +1,47 @@
 // The saved game as text: a versioned envelope with the durable progress only. Pure: no
 // storage, DOM or clock. Stored text is never trusted; every field is checked on the way in.
 //
-// A combat in progress is not saved. The expedition is decided the moment the party sets
-// out, so a game closed during the combat is saved as its outcome and reopens on the result
-// step. The events are not stored either: the seed and the choices compute them again.
+// A journey is saved as its record: the choices, the seed and the times. While the party is
+// away the record is unclaimed and the game reopens on the wait, however long it was closed.
+//
+// A combat in progress is not saved. Receiving the party claims the journey and decides the
+// expedition, so from that moment the game is saved as its outcome, with the claimed record
+// and the clue it earned in the same text, and reopens on the result step. A claimed record
+// is never resolved again. The events are not stored either: the seed and the choices
+// compute them again.
 //
 // The seed is drawn anew for every expedition. It identifies neither the person nor the device.
 
 import { CONTENT_REVISION } from '../content/first-scene';
 import { simulateExpedition } from '../expedition';
 import type { Chapter } from '../expedition';
+import { isJourney } from '../expedition/journey';
+import type { Journey } from '../expedition/journey';
 import { initialState, reduce } from '../scene/state';
 import type { Cast, SceneState, Step } from '../scene/state';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 type SavedStep = Exclude<Step, 'combat'>;
 
-/** The exact shape of a version 1 save. */
+/** The exact shape of a version 2 save. */
 export type SaveEnvelope = {
   readonly version: typeof SAVE_VERSION;
   /** Revision of the content and simulation numbers the game was saved with. */
   readonly contentRevision: number;
   readonly chapterId: string;
   readonly step: SavedStep;
-  /** The last chosen route. Set on the preparation and result steps. */
+  /** The last chosen route. Set on the preparation, away and result steps. */
   readonly routeId: string | null;
   /** The last chosen preparation; `null` is also the choice of leaving unprepared. */
   readonly preparationId: string | null;
   /** Seed of the expedition shown on the result step; `null` on every other step. */
   readonly seed: number | null;
+  /**
+   * Unclaimed on the away step. Claimed on the result step, where it is `null` only for a
+   * result saved before journeys existed. `null` on every other step.
+   */
+  readonly journey: Journey | null;
   /** Clues in the order they were found. A route is completed once its clue is here. */
   readonly clueIds: readonly string[];
 };
@@ -51,10 +63,13 @@ type Migrated =
   | { readonly ok: true; readonly fields: Fields }
   | { readonly ok: false; readonly reason: 'corrupt' | 'unsupported-version' };
 
-/** Version 1 is the first format, so there is nothing to migrate from yet. */
-const migrations: Migrations = {};
-const savedSteps: readonly unknown[] = ['intro', 'routes', 'preparation', 'result'] satisfies SavedStep[];
-const requiredKeys = ['version', 'chapterId', 'step', 'routeId', 'preparationId', 'seed', 'clueIds'];
+const migrations: Migrations = {
+  // Version 1 had no journeys: its expeditions were decided on setting out, so none is under way.
+  1: (fields) => ({ ...fields, journey: null }),
+};
+const savedSteps: readonly unknown[] = ['intro', 'routes', 'preparation', 'away', 'result'] satisfies SavedStep[];
+const requiredKeys = ['version', 'chapterId', 'step', 'routeId', 'preparationId', 'seed', 'journey', 'clueIds'];
+const journeyKeys = ['routeId', 'preparationId', 'seed', 'startedAt', 'durationMs', 'claimedAt'];
 /** Saves written before the content revision existed lack it; they count as another revision. */
 const envelopeKeys = [...requiredKeys, 'contentRevision'];
 const corrupt = { ok: false, reason: 'corrupt' } as const;
@@ -80,6 +95,11 @@ function isSeed(value: unknown): value is number {
 /** Absent, never `null`: JSON has no `undefined`, so that is what a missing field reads as. */
 function isRevisionOrAbsent(value: unknown): value is number | undefined {
   return value === undefined || Number.isSafeInteger(value);
+}
+
+/** A complete and consistent journey with no field added. */
+function isJourneyOrNull(value: unknown): value is Journey | null {
+  return value === null || (isJourney(value) && Object.keys(value).every((key) => journeyKeys.includes(key)));
 }
 
 function isIdList(value: unknown): value is readonly string[] {
@@ -125,7 +145,7 @@ function readEnvelope(fields: Fields): Envelope | null {
     return null;
   }
 
-  const { contentRevision, chapterId, step, routeId, preparationId, seed, clueIds } = fields;
+  const { contentRevision, chapterId, step, routeId, preparationId, seed, journey, clueIds } = fields;
 
   return isRevisionOrAbsent(contentRevision) &&
     typeof chapterId === 'string' &&
@@ -133,8 +153,9 @@ function readEnvelope(fields: Fields): Envelope | null {
     isIdOrNull(routeId) &&
     isIdOrNull(preparationId) &&
     (seed === null || isSeed(seed)) &&
+    isJourneyOrNull(journey) &&
     isIdList(clueIds)
-    ? { contentRevision, chapterId, step, routeId, preparationId, seed, clueIds }
+    ? { contentRevision, chapterId, step, routeId, preparationId, seed, journey, clueIds }
     : null;
 }
 
@@ -144,34 +165,63 @@ function isKnownContent(chapter: Chapter, { chapterId, routeId, preparationId, c
     chapterId === chapter.id &&
     (routeId === null || chapter.routes.some(({ id }) => id === routeId)) &&
     (preparationId === null || chapter.preparations.some(({ id }) => id === preparationId)) &&
-    clueIds.every((clueId) => chapter.routes.some(({ reward }) => reward.clueId === clueId))
+    clueIds.every((clueId) => isKnownClue(chapter, clueId))
+  );
+}
+
+function isKnownClue(chapter: Chapter, clueId: string) {
+  return chapter.routes.some(({ reward }) => reward.clueId === clueId);
+}
+
+/** Whether the step goes with the choices and the seed stored beside it. */
+function hasCoherentStep({ step, routeId, preparationId, seed }: Envelope) {
+  // Only the result step has an expedition behind it, and it needs the route it took.
+  if ((step === 'result') !== (seed !== null) || (step !== 'intro' && step !== 'routes' && routeId === null)) {
+    return false;
+  }
+
+  // Nothing has been chosen yet on the intro.
+  return step !== 'intro' || (routeId === null && preparationId === null);
+}
+
+/** The party is away exactly while its journey is unclaimed, and only a result keeps a claimed one. */
+function hasCoherentJourney({ step, journey }: Envelope) {
+  if (journey === null) {
+    return step !== 'away';
+  }
+
+  return step === (journey.claimedAt === null ? 'away' : 'result');
+}
+
+/** The journey is the expedition of its step, so it tells the same choices and seed. */
+function tellsSameExpedition({ routeId, preparationId, seed }: Envelope, journey: Journey) {
+  return (
+    journey.routeId === routeId && journey.preparationId === preparationId && (seed === null || journey.seed === seed)
   );
 }
 
 function restore({ chapter, party }: Cast, fields: Fields): Decoded {
   const envelope = readEnvelope(fields);
 
-  if (!envelope) {
+  if (!envelope || !hasCoherentStep(envelope) || !hasCoherentJourney(envelope)) {
     return corrupt;
   }
 
-  const { contentRevision, step, routeId, preparationId, seed, clueIds } = envelope;
-
-  // Only the result step has an expedition behind it, and it needs the route it took.
-  if ((step === 'result') !== (seed !== null) || (step !== 'intro' && step !== 'routes' && routeId === null)) {
-    return corrupt;
-  }
-
-  // Nothing has been chosen yet on the intro.
-  if (step === 'intro' && (routeId !== null || preparationId !== null)) {
-    return corrupt;
-  }
+  const { contentRevision, chapterId, step, routeId, preparationId, seed, journey, clueIds } = envelope;
 
   if (!isKnownContent(chapter, envelope)) {
-    return unknownContent;
+    // Ids are expected to go when the content is revised. A save of this chapter from another
+    // revision then reopens on the intro with the clues that still exist, rather than be lost.
+    return contentRevision === CONTENT_REVISION || chapterId !== chapter.id
+      ? unknownContent
+      : { ok: true, state: { ...initialState, clueIds: clueIds.filter((clueId) => isKnownClue(chapter, clueId)) } };
   }
 
-  const state: SceneState = { step, routeId, preparationId, result: null, seed: null, played: 0, clueIds };
+  if (journey && !tellsSameExpedition(envelope, journey)) {
+    return corrupt;
+  }
+
+  const state: SceneState = { step, routeId, preparationId, journey, result: null, seed: null, played: 0, clueIds };
 
   if (seed === null || routeId === null) {
     return { ok: true, state };
@@ -194,6 +244,7 @@ export function encode({ chapter }: Cast, state: SceneState): string {
   const settled = reduce(state, { type: 'skip' });
   // A combat without a result cannot be settled and does not happen; it falls back to the route choice.
   const step = settled.step === 'combat' ? 'routes' : settled.step;
+  const hasJourney = step === 'away' || step === 'result';
   const envelope: SaveEnvelope = {
     version: SAVE_VERSION,
     contentRevision: CONTENT_REVISION,
@@ -202,6 +253,7 @@ export function encode({ chapter }: Cast, state: SceneState): string {
     routeId: settled.routeId,
     preparationId: settled.preparationId,
     seed: step === 'result' ? settled.seed : null,
+    journey: hasJourney ? settled.journey : null,
     clueIds: settled.clueIds,
   };
 

@@ -4,7 +4,9 @@
 import { fill } from '../content/texts';
 import type { Texts } from '../content/texts';
 import type { Chapter } from '../expedition';
+import type { JourneyProgress } from '../expedition/journey';
 
+import { formatRemaining } from './countdown';
 import { sameRoster } from './state';
 import type { CombatSnapshot, SceneState, Standing } from './state';
 
@@ -13,6 +15,7 @@ export type Intent =
   | { readonly type: 'begin' }
   | { readonly type: 'choose-route'; readonly routeId: string }
   | { readonly type: 'depart'; readonly preparationId: string | null }
+  | { readonly type: 'receive' }
   | { readonly type: 'skip' }
   | { readonly type: 'return' }
   | { readonly type: 'start-over' };
@@ -104,6 +107,13 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
   let shown: SceneState['step'] | null = null;
   let healths = new Map<string, HTMLElement>();
   let action: HTMLElement | null = null;
+  let wait: {
+    readonly heading: HTMLElement;
+    readonly route: HTMLElement;
+    readonly timeLeft: HTMLElement;
+    readonly meter: HTMLProgressElement;
+    readonly receive: HTMLElement;
+  } | null = null;
 
   function healthText(target: Standing) {
     return target.health > 0 ? fill(ui.health, { health: target.health, max: target.maxHealth }) : ui.fallen;
@@ -164,6 +174,43 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
       ),
       button(ui.back, () => onIntent({ type: 'return' })),
     ];
+  }
+
+  /** The wait and the action that ends it. `updateAway` fills them in and shows whichever applies. */
+  function away() {
+    const heading = element('h2');
+    const route = element('p');
+    const timeLeft = element('p', '', 'time-left');
+    const meter = element('progress');
+    const receive = button(ui.receive, () => onIntent({ type: 'receive' }), 'primary');
+
+    meter.max = 1;
+    meter.setAttribute('aria-label', ui.journeyProgress);
+    wait = { heading, route, timeLeft, meter, receive };
+
+    return [heading, route, timeLeft, meter, receive];
+  }
+
+  /** Text is written only when it changes, so a tick that shows nothing new touches nothing. */
+  function write(node: HTMLElement, text: string) {
+    if (node.textContent !== text) {
+      node.textContent = text;
+    }
+  }
+
+  /**
+   * Runs on every tick and never moves focus. The journey can also be replaced while the
+   * step stays the same, when another tab set out again, so the route is written here too.
+   */
+  function updateAway(state: SceneState, journey: JourneyProgress) {
+    const { heading, route, timeLeft, meter, receive } = wait!;
+
+    write(heading, journey.done ? ui.backHeading : ui.awayHeading);
+    write(route, texts.routes[state.routeId!].name);
+    write(timeLeft, fill(ui.timeLeft, { time: formatRemaining(journey.remainingMs) }));
+    meter.value = journey.fraction;
+    timeLeft.hidden = journey.done;
+    receive.hidden = !journey.done;
   }
 
   function standings(heading: string, side: Standing['side'], snapshot: CombatSnapshot) {
@@ -282,6 +329,9 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
       case 'preparation': {
         return preparation(state);
       }
+      case 'away': {
+        return away();
+      }
       case 'combat': {
         return combat(snapshot);
       }
@@ -291,9 +341,13 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
     }
   }
 
-  function statusText(state: SceneState, snapshot: CombatSnapshot) {
+  function statusText(state: SceneState, snapshot: CombatSnapshot, journey: JourneyProgress | null) {
     if (state.step === 'result') {
       return state.result?.outcome === 'victory' ? ui.victory : ui.defeat;
+    }
+
+    if (state.step === 'away') {
+      return journey?.done ? ui.journeyBack : '';
     }
 
     if (state.step !== 'combat' || snapshot.encounterId === null) {
@@ -337,12 +391,20 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
   const startOverDialog = startOver();
 
   return {
-    /** `notice` is said in the live region while the scene itself has nothing to say. */
-    render(state: SceneState, snapshot: CombatSnapshot, notice = '') {
+    /**
+     * `journey` is how far the party of the away step is. `notice` is said in the live region
+     * while the scene itself has nothing to say.
+     */
+    render(state: SceneState, snapshot: CombatSnapshot, journey: JourneyProgress | null, notice = '') {
       const changed = state.step !== shown;
 
       if (changed) {
         const [heading, ...rest] = build(state, snapshot);
+
+        // The away step is filled in before it is shown, so its heading has its text when focused.
+        if (state.step === 'away' && journey) {
+          updateAway(state, journey);
+        }
 
         step.dataset['step'] = state.step;
         step.replaceChildren(heading, ...rest);
@@ -368,7 +430,11 @@ export function createView({ step, status, controls, texts, chapter, onIntent }:
         updateCombat(snapshot);
       }
 
-      const text = statusText(state, snapshot) || notice;
+      if (!changed && state.step === 'away' && journey) {
+        updateAway(state, journey);
+      }
+
+      const text = statusText(state, snapshot, journey) || notice;
 
       if (status.textContent !== text) {
         status.textContent = text;
