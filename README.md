@@ -1,117 +1,149 @@
-# Visomi Stack
+# Void Layer
 
-Visomi Stack is a reusable application foundation for web products. It gives
-recurring product decisions about identity, persistence, delivery, and operations
-a common home. Product rules stay with the product. Nx and TypeScript organize
-the workspace, with shared infrastructure and business capabilities kept in
-separate boundaries.
+Void Layer is a web game: an idle expedition game with MMORPG foundations. The
+player is a soul that arrives in a place gathering lost souls, and sends a party
+up a tower of 100 floors. The player reads a chapter, chooses a route, prepares
+the party, watches an automatic combat and decides what to do next. Expeditions
+continue while the player is offline.
 
-## Capabilities
+The vision and the decisions for the first prototype are in
+[game design](docs/game-design.md).
 
-| Capability                                                                                                       | Status      | Documentation                                                                                                       |
-| ---------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| Authentication with passkeys, password, Google, email codes, TOTP, backup codes, recovery, devices, and sessions | Built       | [API authentication](apps/web/api/README.md)                                                                        |
-| Authorization middleware and injected policies                                                                   | Built       | [API authorization](apps/web/api/README.md#authentication-and-authorization-middleware)                             |
-| Tenant, group, and resource authorization in persistence                                                         | Built       | [Persistence contracts](docs/architecture/contracts/persistence-server.md)                                          |
-| Exact-host gateway routing for the public site, auth, app and vault                                              | Built       | [Runtime boundaries](docs/architecture.md#runtime-boundaries)                                                       |
-| Vault-only Socket.IO session and vault watch with optional Redis transport                                       | Built       | [Runtime boundaries](docs/architecture.md#runtime-boundaries)                                                       |
-| BullMQ queue and worker for authentication mail                                                                  | Built       | [Background jobs](docs/background-jobs.md)                                                                          |
-| SaaS, zero-knowledge, and hybrid persistence policies                                                            | Provisional | [Persistence ADR](docs/architecture/adr/persistence-saas-zk-hybrid.md)                                              |
-| Stack conformance for migrated and new repositories                                                              | Designed    | [Stack conformance ADR](docs/architecture/adr/stack-conformance.md)                                                 |
-| Browser vault with vault-origin passkeys, PIN fallback and opaque sync                                           | Provisional | [Vault and Cloud examples](docs/persistence-examples.md)                                                            |
-| Vault recovery with 12 words and a server-stored encrypted copy                                                  | Provisional | [Vault recovery](docs/persistence-examples.md#recovery-and-deletion-in-the-stack-example)                           |
-| S3-compatible encrypted backup                                                                                   | Provisional | [Vault and Cloud examples](docs/persistence-examples.md)                                                            |
-| Observability, Jaeger dashboard, and browser error reporting                                                     | Built       | [Dashboard](docs/observability-dashboard.md), [browser error reporting](docs/deployment.md#browser-error-reporting) |
-| MJML authentication email templates                                                                              | Built       | [Shared backend mail](libs/backend/shared/README.md#email)                                                          |
-| English and Spanish localization                                                                                 | Built       | [Web foundations](docs/web-foundations.md)                                                                          |
-| Shared UI and component catalog                                                                                  | Built       | [UI catalog](docs/frontend-ui-catalog.md)                                                                           |
-| Visit analytics with consent controls                                                                            | Built       | [Visit analytics](docs/visit-analytics.md)                                                                          |
-| Localized blog and RSS                                                                                           | Built       | [Blog publishing](docs/blog-publishing.md)                                                                          |
-| Affected E2E selection and coverage guard                                                                        | Built       | [Affected E2E specs](docs/development.md#affected-end-to-end-specs)                                                 |
-| Railway infrastructure definitions                                                                               | Built       | [Deployment](docs/deployment.md)                                                                                    |
-| Cloudflare malformed-path guard                                                                                  | Built       | [Edge guard](apps/web/edge/README.md)                                                                               |
+## Current state
 
-Provisional means implemented and tested, pending [independent cryptographic review](docs/reviews/crypto-review-package.md).
+The game is at an early stage. No gameplay exists yet.
 
-## Local development
+- `apps/web/game` is a game shell built with Pixora on PixiJS. It renders one
+  placeholder scene and is served at `/play/`.
+- The rest of the repository is the runtime inherited from Visomi Stack: public
+  site, authentication, account application, API, realtime, worker and
+  deployment definitions. It works, and it still carries the template's names,
+  copy and examples in many places.
+- The first playable scene is in progress.
 
-Use Node **24.15.0** from `.node-version` and pnpm **12.15.0** from
-`package.json#devEngines.packageManager`. Nx is pinned to **24.1.1**.
-Dependency versions and resolution are recorded in `package.json` and `pnpm-lock.yaml`.
+See [roadmap and where to help](docs/game-design.md#roadmap-and-where-to-help)
+for the planned work. The author's issue tracker is private, so that section is
+the public list.
 
-From the repository root, with those tools available:
+## Run it locally
+
+Use Node from `.node-version` and pnpm from `package.json#devEngines`. Install
+the dependencies from the repository root:
 
 ```sh
 pnpm install --frozen-lockfile
-NX_DAEMON=false pnpm nx run web-api:serve
-# Or serve the gateway, which builds and mounts the compiled API:
-pnpm nx serve web-gateway
 ```
 
-For a new template checkout used with coding agents, follow the
-[local agent tooling setup](docs/development.md#local-agent-tooling) after installing dependencies.
+### Game only
 
-Use `pnpm ports` to find the checkout's `api` and `gateway` ports. The standalone
-API responds at `/`. On the gateway port, open `site.stack.localhost` for Astro,
-`auth.stack.localhost/en/sign-in` for sign-in, `app.stack.localhost/en/` for the
-account and Cloud Example, or `vault.stack.localhost/en/` for Vault Example.
-If ports are occupied, export `DEV_PORT_BASE` with the start of a free block.
-See [checkout ports](docs/development.md#checkout-ports) for the accepted values.
-`NODE_ENV` selects a controlled telemetry environment
-label; logs are local JSON and no trace or metric exporter is configured by default.
-Run `pnpm nx serve web-game` and open `http://127.0.0.1:<game-port>/play/` for
-the standalone Pixora placeholder. Find the port with `pnpm ports`. The gateway
-serves the built game at `http://site.stack.localhost:<gateway-port>/play/`.
-See [game development](docs/development.md#game-development) for the path layout
-and browser test command.
+```sh
+NX_DAEMON=false pnpm nx serve web-game
+pnpm ports
+```
 
-Authentication requires PostgreSQL and explicit configuration; without it, auth routes
-return 503 while the public site remains available. Set
-`QUEUE_REDIS_URL` to enable [queued mail](docs/background-jobs.md) and
-`REALTIME_REDIS_URL` to enable the Redis realtime transport. See the
-[API guide](apps/web/api/README.md) for authentication setup.
+Open `http://127.0.0.1:<game-port>/play/` with the `game` port printed by
+`pnpm ports`. This needs no database and no containers.
 
-For local containers, supply a high-entropy `SESSION_SECRET` of at least 32 bytes
-and run `pnpm dev:compose up --build app` to start the same four hosts. The separate `database-init` service
-waits for healthy PostgreSQL and applies checked-in migrations before `app` can
-start. The API never migrates or seeds during startup. See
-[container database initialization](docs/development.md#container-database-initialization)
-for reruns and seed ownership.
+### Full runtime
 
-For integrated live reload of the website, Angular application and API, run
-`pnpm dev` on the host,
-or `pnpm dev:compose -f compose.dev.yaml up -d --build` in containers.
-Both modes use the compiled gateway and full browser reload after successful
-builds. See [integrated live reload](docs/development.md#integrated-live-reload)
-for environment settings, dependencies, port ownership and switching modes.
+The site, authentication, account application, API and game run together behind
+the gateway. PostgreSQL, Redis and MinIO run in containers through
+`pnpm dev:compose`, a wrapper around `podman compose` that assigns a Compose
+project and loopback ports to this checkout.
 
-## Build and verification
+Copy `.env.example` to a private `.env` and set a high-entropy `SESSION_SECRET`
+of at least 32 bytes. Then start the dependencies, apply the migrations and
+start the live-reload supervisor on the host:
 
-- The API build emits `app.js`, `main.js`, shared chunks, and CommonJS package
-  metadata under `dist/apps/web/api`. Preserve that complete output directory
-  and provide its declared runtime dependencies when consuming it.
-- The gateway emits ESM `app.js` and `main.js` under `dist/apps/web/gateway`.
-  Keep the API output as its sibling directory; the gateway imports `../api/app.js`.
-  Process integration tests verify that mount, authentication, shared
-  telemetry and resource cleanup. It also imports `../site/server/entry.mjs` and
-  serves its sibling `client` directory. The Angular auth, app and vault builds each expose a compiled SSR server under
-  `dist/apps/web/<surface>/server`. The gateway serves each at its own host root, with `/en/` and `/es/` locale prefixes.
-- API and gateway Playwright request suites use separate Compose projects.
-  The gateway suite includes Redis, the worker, and an SMTP fixture for email codes.
-  Run `pnpm nx e2e web-api` and `pnpm nx e2e web-gateway`.
-- The container runtime selects `web-gateway` (default), `web-api`,
-  `web-realtime`, or `worker` through `APP_NAME`. Compose also has a separate
-  database initializer and optional Redis and MinIO services. MinIO can provide
-  S3-compatible storage for local [vault backups](docs/persistence-examples.md).
+```sh
+pnpm dev:compose up -d postgres redis minio minio-init
+pnpm dev:compose run --rm database-init
+pnpm dev
+```
+
+The site is at `http://site.stack.localhost:<dev-port>` and the game at
+`/play/` on the same host. Print the port with `pnpm --silent ports dev`. Auth,
+the account application and the vault example use the `auth.`, `app.` and
+`vault.` hosts on the same port.
+
+To run everything in containers instead:
+
+```sh
+pnpm dev:compose up --build app
+```
+
+If the ports are occupied, export `DEV_PORT_BASE` with the start of a free
+block. [Development](docs/development.md) covers ports, live reload, database
+initialization and the Compose-backed tests.
+
+## Repository layout
+
+```text
+apps/
+  web/
+    game/        # web-game: the Pixora game, served at /play/
+    game-e2e/    # web-game-e2e: browser tests for the game
+    site/        # web-site: Astro public website
+    auth/        # web-auth: Angular sign-in and account ceremonies
+    app/         # web-app: Angular account application
+    vault/       # web-vault: Angular vault example from the template
+    api/         # web-api: Express API with authentication
+    gateway/     # web-gateway: serves the compiled applications by host
+    realtime/    # web-realtime: Socket.IO
+    edge/        # web-edge: Cloudflare malformed-path guard
+  jobs/
+    worker/      # jobs-worker: BullMQ consumer for mail
+libs/            # shared backend, frontend, persistence, testing and tooling
+tools/           # development, deployment, branding and E2E selection scripts
+docs/            # architecture, development, deployment and game design
+assets/brand/    # brand sources
+.railway/        # deployment definitions
+```
+
+[Architecture](docs/architecture.md) describes the runtime boundaries. The
+[origin layout proposal](docs/architecture/adr/origin-layout.md) describes how
+the site, the game, the account pages and authentication are meant to share
+hosts.
+
+## Origin: Visomi Stack
+
+This repository was initialized from Visomi Stack, a reusable Nx and pnpm
+application foundation, at commit `61ee116`. Everything in that commit is
+inherited:
+
+- the Nx workspace, toolchain, lint rules, hooks and CI;
+- the Astro site, the Angular auth, account and vault applications, and the
+  shared UI library;
+- the Express API with passkey, password, Google, email code and TOTP
+  authentication, sessions and recovery;
+- the gateway, the Socket.IO realtime service and the BullMQ worker;
+- PostgreSQL persistence with Drizzle migrations, and the browser vault example;
+- observability, visit analytics with consent, and localization in English and
+  Spanish;
+- Compose files, the container image and the Railway definitions;
+- the `nx-stack` conformance tooling and `stack.json`.
+
+Internal package names keep the `@visomi-stack/*` scope, and local hosts use
+`*.stack.localhost`. The game keeps the full runtime because accounts and
+multiplayer are part of its foundations. Which inherited parts will be removed
+is an open decision recorded in [game design](docs/game-design.md#open-questions).
+
+Most documents under `docs/` were written for the template and still describe
+it under that name. They remain the reference for the inherited runtime.
 
 ## Documentation
 
-- [API authentication and persistence](apps/web/api/README.md): schema, migrations, endpoints, ownership and verification.
-- [Backend database infrastructure](libs/backend/db/README.md): database resources, schemas and explicit migration commands.
-- [Shared backend infrastructure](libs/backend/shared/README.md): injection, mail and realtime utilities.
-- [Public website](docs/website.md): page structure, content, design and local verification.
-- [Web foundations](docs/web-foundations.md): styling, themes, localized UI, SSR and Express integration.
-- [Architecture](docs/architecture.md): current structure, intended topology, and open decisions.
-- [Development](docs/development.md): project discovery, verification, contribution conventions, and maintenance.
-- [Deployment and telemetry](docs/deployment.md): build artifacts, CI checks, release verification, and capture policies.
+- [Game design](docs/game-design.md): vision, first prototype, open questions and roadmap.
+- [Contributing](CONTRIBUTING.md): how to propose changes and which checks to run.
+- [Development](docs/development.md): project discovery, ports, live reload, tests and conventions.
+- [Architecture](docs/architecture.md): runtime structure and boundaries.
+- [Origin layout proposal](docs/architecture/adr/origin-layout.md): hosts and paths for the site, game, account and auth.
+- [Deployment and telemetry](docs/deployment.md): build artifacts, CI checks and capture policies.
+- [API authentication and persistence](apps/web/api/README.md): schema, migrations and endpoints.
 - [Agent guidance](AGENTS.md): repository instructions for coding agents.
+
+## Licence
+
+`package.json` declares `MIT`. The repository has no licence text yet. The
+author has not yet decided the licence text for the code or the licence of the
+art and story.
