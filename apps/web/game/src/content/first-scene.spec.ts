@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { characterIds } from '../characters';
 import { simulateExpedition } from '../expedition';
 import { locales } from '../messages';
+import { stageSlots } from '../scene/layout';
 import type { OutcomeReason } from '../expedition';
 
 import { firstScene, startingParty } from './first-scene';
@@ -59,6 +60,14 @@ describe('first scene content', () => {
     expect(
       combatants.map(({ figureId }) => figureId).filter((id) => characterIds.every((known) => !(known === id))),
     ).toEqual([]);
+  });
+
+  it('fits the party and every encounter in the slots of the stage', () => {
+    expect(startingParty.length).toBeLessThanOrEqual(stageSlots.party.length);
+
+    for (const { enemies } of firstScene.encounters) {
+      expect(enemies.length).toBeLessThanOrEqual(stageSlots.enemy.length);
+    }
   });
 
   it.each(locales)('has %s text for every id of the chapter', (locale) => {

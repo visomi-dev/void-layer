@@ -98,6 +98,16 @@ export function reduce(state: SceneState, action: SceneAction): SceneState {
   }
 }
 
+type AttackEvent = Extract<CombatEvent, { type: 'attack' }>;
+
+/** The attack among the events that `after` played back beyond `before`, if there is one. */
+export function attackPlayed(before: SceneState, after: SceneState): AttackEvent | null {
+  const from = before.result === after.result ? before.played : 0;
+  const played = after.result?.events.slice(from, after.played) ?? [];
+
+  return played.find((event): event is AttackEvent => event.type === 'attack') ?? null;
+}
+
 export type Standing = {
   readonly id: string;
   readonly figureId: string;
@@ -114,8 +124,13 @@ export type CombatSnapshot = {
   readonly ended: 'lost' | 'won' | null;
   /** The party first, then the enemies of the current encounter. */
   readonly standings: readonly Standing[];
-  readonly lastAttack: Extract<CombatEvent, { type: 'attack' }> | null;
+  readonly lastAttack: AttackEvent | null;
 };
+
+/** Whether the rendered combatants are exactly these standings, in the same order. */
+export function sameRoster(renderedIds: readonly string[], standings: readonly Standing[]): boolean {
+  return renderedIds.length === standings.length && standings.every(({ id }, index) => id === renderedIds[index]);
+}
 
 export type Cast = { readonly chapter: Chapter; readonly party: readonly Combatant[] };
 
@@ -132,7 +147,7 @@ export function combatSnapshot(cast: Cast, state: SceneState): CombatSnapshot {
   let party = cast.party.map((member) => standing(member, 'party', bonus));
   let enemies: Standing[] = [];
   let snapshot: Omit<CombatSnapshot, 'standings'> = { encounterId: null, ambush: false, ended: null, lastAttack: null };
-  const wound = (event: Extract<CombatEvent, { type: 'attack' }>) => (target: Standing) =>
+  const wound = (event: AttackEvent) => (target: Standing) =>
     target.id === event.targetId ? { ...target, health: event.targetHealth } : target;
 
   for (const event of state.result?.events.slice(0, state.played) ?? []) {

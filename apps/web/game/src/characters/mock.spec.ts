@@ -41,6 +41,7 @@ function record(key: FigureKey): Shape[] {
   return shapes;
 }
 
+const xs = (shape: Shape) => shape.points.filter((_, index) => index % 2 === 0);
 const ys = (shape: Shape) => shape.points.filter((_, index) => index % 2 === 1);
 const top = (shapes: Shape[]) => Math.min(...shapes.flatMap((shape) => ys(shape).map((y) => y - shape.radius)));
 const circles = (shapes: Shape[]) => shapes.filter((shape) => shape.kind === 'circle');
@@ -117,6 +118,15 @@ describe('mock figures', () => {
     expect(normalise(record({ characterId: 'bell-ringer', projection: 'eye-level', view: 'front-left' }))).toEqual(
       normalise(flipped),
     );
+  });
+
+  it("centres the bell-ringer's crack so mirroring keeps it in place", () => {
+    const cracks = record({ characterId: 'bell-ringer', projection: 'eye-level', view: 'front' }).filter(
+      (shape) => shape.kind === 'poly' && Math.abs(Math.max(...xs(shape)) - Math.min(...xs(shape)) - 1.2) < 0.001,
+    );
+
+    expect(cracks).toHaveLength(1);
+    expect(Math.max(...xs(cracks[0])) + Math.min(...xs(cracks[0]))).toBeCloseTo(0);
   });
 
   it('lets the soul float: only its shadow touches the ground', () => {

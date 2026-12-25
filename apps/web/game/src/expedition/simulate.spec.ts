@@ -285,4 +285,26 @@ describe('simulateExpedition', () => {
     expect(() => simulateExpedition(input('broken', null, 1))).toThrow('Unknown encounter');
     expect(() => simulateExpedition({ ...input('low-road', null, 1), party: [] })).toThrow('Empty party');
   });
+
+  it('rejects a route without encounters instead of granting its reward', () => {
+    const empty: Chapter = { ...chapter, routes: [{ ...chapter.routes[0], id: 'empty', encounterIds: [] }] };
+
+    expect(() => simulateExpedition({ ...input('empty', null, 1), chapter: empty })).toThrow('Empty route');
+  });
+
+  it('rejects combatants that share an id within the party or with an enemy they meet', () => {
+    const twins = [party[0], { ...party[1], id: party[0].id }];
+    const impostor = [party[0], combatant('wolf-a', 24, 6, 2, 7)];
+
+    expect(() => simulateExpedition({ ...input('low-road', null, 1), party: twins })).toThrow('Duplicate combatant');
+    expect(() => simulateExpedition({ ...input('low-road', null, 1), party: impostor })).toThrow('Duplicate combatant');
+    // The second encounter of the route is checked as well as the first.
+    expect(() =>
+      simulateExpedition({ ...input('high-pass', null, 1), party: [combatant('warden', 30, 8, 3, 5)] }),
+    ).toThrow('Duplicate combatant');
+    // The same id is fine in an encounter the route never reaches.
+    expect(() =>
+      simulateExpedition({ ...input('low-road', null, 1), party: [combatant('warden', 30, 8, 3, 5)] }),
+    ).not.toThrow();
+  });
 });

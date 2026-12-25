@@ -5,6 +5,7 @@ import { fill } from '../content/texts';
 import type { Texts } from '../content/texts';
 import type { Chapter } from '../expedition';
 
+import { sameRoster } from './state';
 import type { CombatSnapshot, SceneState, Standing } from './state';
 
 /** What the player asked for. The caller turns an intent into a state action. */
@@ -278,8 +279,8 @@ export function createView({ step, status, texts, chapter, onIntent }: ViewOptio
   function updateCombat(snapshot: CombatSnapshot) {
     const hit = snapshot.lastAttack;
 
-    // A new encounter brings new enemies, so the lists are rebuilt around the same controls.
-    if (snapshot.standings.some(({ id }) => !healths.has(id))) {
+    // A new encounter changes the enemies, so the lists are rebuilt around the same controls.
+    if (!sameRoster([...healths.keys()], snapshot.standings)) {
       const lists = step.querySelectorAll('.standings');
 
       healths = new Map();

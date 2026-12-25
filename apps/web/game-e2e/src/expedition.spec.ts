@@ -127,6 +127,10 @@ for (const { locale, lang, text } of languages) {
       test('plays both routes with the keyboard', { tag: ['@game', '@gateway'] }, async ({ page }) => {
         const errors = collectErrors(page);
         const status = page.getByRole('status');
+        const start = new Date('2026-01-01T00:00:00Z');
+
+        // The page runs on a controlled clock, so the second combat can be frozen below.
+        await page.clock.install({ time: start });
 
         await page.goto(sceneUrl);
 
@@ -199,6 +203,9 @@ for (const { locale, lang, text } of languages) {
         await expect(page.getByText(text.riskyRoute)).toBeVisible();
 
         await tabTo(page, 'radio', text.firstPreparation);
+
+        // With time stopped the combat cannot play itself out, so only Skip reaches the outcome.
+        await page.clock.pauseAt(new Date(start.getTime() + 3_600_000));
 
         await tabTo(page, 'button', text.depart, 'Enter');
 

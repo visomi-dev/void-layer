@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chapter, Combatant, ExpeditionResult } from '../expedition';
 
-import { combatSnapshot, initialState, reduce } from './state';
+import { attackPlayed, combatSnapshot, initialState, reduce, sameRoster } from './state';
 import type { SceneAction, SceneState } from './state';
 
 const hero: Combatant = { id: 'hero', figureId: 'traveller', maxHealth: 20, attack: 5, defense: 1, speed: 5 };
@@ -112,6 +112,26 @@ describe('scene state', () => {
     expect(reduce(state, { type: 'advance' })).toBe(state);
   });
 
+  it('reports an attack only for the action that played it', () => {
+    const struck: (string | null)[] = [];
+    let state = play(depart);
+
+    while (state.step === 'combat') {
+      const before = state;
+
+      state = reduce(state, { type: 'advance' });
+      struck.push(attackPlayed(before, state)?.actorId ?? null);
+    }
+
+    // The tick that ends an encounter still shows the last attack but plays none.
+    expect(struck).toEqual([null, 'rat', 'hero', null, null, 'hero', null]);
+    expect(combatSnapshot(cast, play([...depart, ...Array<SceneAction>(4).fill({ type: 'advance' })]))).toMatchObject({
+      ended: 'won',
+      lastAttack: { actorId: 'hero' },
+    });
+    expect(attackPlayed(initialState, play(depart))).toBeNull();
+  });
+
   it('skips to the result', () => {
     expect(play([...depart, { type: 'advance' }, { type: 'skip' }])).toMatchObject({
       step: 'result',
@@ -198,5 +218,16 @@ describe('combat snapshot', () => {
         { id: 'owl', health: 8 },
       ],
     });
+  });
+
+  it('tells whether the rendered combatants are still the current ones', () => {
+    const { standings } = at(2);
+
+    expect(sameRoster(['hero', 'rat'], standings)).toBe(true);
+    expect(sameRoster(['hero'], standings)).toBe(false);
+    // A dropped enemy leaves no id that is new, only one that is gone.
+    expect(sameRoster(['hero', 'rat', 'owl'], standings)).toBe(false);
+    expect(sameRoster(['hero', 'owl'], standings)).toBe(false);
+    expect(sameRoster(['rat', 'hero'], standings)).toBe(false);
   });
 });

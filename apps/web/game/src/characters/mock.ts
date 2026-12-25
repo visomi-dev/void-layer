@@ -117,7 +117,7 @@ const looks: Record<CharacterId, Look> = {
     feet: true,
     props: [
       { shape: 'cape', side: 0, forward: -1, height: 0.72, color: 0x4a2a73 },
-      { shape: 'crack', side: 0.4, forward: 1, height: 0.86, color: DARK },
+      { shape: 'crack', side: 0, forward: 1, height: 0.86, color: DARK },
     ],
   },
 };

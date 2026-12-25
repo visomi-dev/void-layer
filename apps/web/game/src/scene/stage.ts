@@ -7,6 +7,7 @@ import type { Graphics, Scene, Scope, Signal } from 'pixora';
 import { characterDraw, characterIds, FIGURE_HEIGHT } from '../characters';
 import type { CharacterId } from '../characters';
 
+import { stageSlots } from './layout';
 import type { Standing } from './state';
 
 export type Stage = {
@@ -23,8 +24,6 @@ const FIGURE_SCALE = 1.5;
 const BAR_WIDTH = 36;
 const BAR_Y = GROUND - FIGURE_HEIGHT * FIGURE_SCALE - 12;
 const LUNGE = 12;
-/** Horizontal feet positions per side, front of the line first. */
-const slots = { party: [100, 48], enemy: [220, 272] } as const;
 
 function isCharacterId(figureId: string): figureId is CharacterId {
   return (characterIds as readonly string[]).includes(figureId);
@@ -100,8 +99,8 @@ export async function createStage(mount: HTMLElement): Promise<Stage> {
 
     onInit(() => {
       scene.add(GraphicsObject, { inputs: { draw: drawBackdrop } });
-      slots.party.forEach((baseX, index) => addSlot(scene, 'party', index, baseX));
-      slots.enemy.forEach((baseX, index) => addSlot(scene, 'enemy', index, baseX));
+      stageSlots.party.forEach((baseX, index) => addSlot(scene, 'party', index, baseX));
+      stageSlots.enemy.forEach((baseX, index) => addSlot(scene, 'enemy', index, baseX));
     });
   });
 

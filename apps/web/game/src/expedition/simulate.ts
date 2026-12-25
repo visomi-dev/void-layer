@@ -74,6 +74,17 @@ function findEncounters(chapter: Chapter, route: Route): Encounter[] {
   });
 }
 
+/** Events and results name combatants by id, so an id may appear once among those who can meet. */
+function assertUniqueCombatants(party: readonly Combatant[], encounters: readonly Encounter[]): void {
+  for (const encounter of encounters) {
+    const ids = [...party, ...encounter.enemies].map(({ id }) => id);
+
+    if (new Set(ids).size !== ids.length) {
+      throw new Error('Duplicate combatant');
+    }
+  }
+}
+
 function toFighter(combatant: Combatant, side: Side, bonus: Partial<CombatStats>, attackMultiplier: number): Fighter {
   return {
     id: combatant.id,
@@ -208,9 +219,15 @@ export const simulateExpedition: SimulateExpedition = (input: ExpeditionInput) =
   const preparation = findPreparation(input.chapter, input.preparationId);
   const encounters = findEncounters(input.chapter, route);
 
+  if (encounters.length === 0) {
+    throw new Error('Empty route');
+  }
+
   if (input.party.length === 0) {
     throw new Error('Empty party');
   }
+
+  assertUniqueCombatants(input.party, encounters);
 
   const run: Run = { random: createRandom(input.seed), events: [], tick: 0 };
   const party = input.party.map((member) => toFighter(member, 'party', preparation?.bonus ?? {}, 1));

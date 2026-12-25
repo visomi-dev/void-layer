@@ -8,7 +8,7 @@ import { simulateExpedition } from './expedition';
 import { resolveLocale } from './messages';
 import { randomSeed, seedFromSearch } from './scene/seed';
 import { createStage } from './scene/stage';
-import { combatSnapshot, initialState, reduce } from './scene/state';
+import { attackPlayed, combatSnapshot, initialState, reduce } from './scene/state';
 import { createView } from './scene/view';
 import type { Stage } from './scene/stage';
 import type { SceneAction } from './scene/state';
@@ -45,18 +45,22 @@ function paint() {
 }
 
 function apply(action: SceneAction) {
+  const before = state;
+
   state = reduce(state, action);
   window.clearTimeout(timer);
-
-  const { lastAttack } = paint();
+  paint();
 
   if (state.step !== 'combat' || !state.result) {
     return;
   }
 
-  // Reduced motion keeps the steps of the combat but drops the lunge animation.
-  if (action.type === 'advance' && lastAttack && !reducedMotion.matches) {
-    stage?.strike(lastAttack.actorId);
+  // Only an attack played by this very action lunges: a tick that merely ends the
+  // encounter still shows the last attack. Reduced motion keeps the steps but drops the lunge.
+  const attack = attackPlayed(before, state);
+
+  if (attack && !reducedMotion.matches) {
+    stage?.strike(attack.actorId);
   }
 
   const tickMs = Math.min(MAX_TICK_MS, Math.max(MIN_TICK_MS, PLAYBACK_MS / state.result.ticks));
