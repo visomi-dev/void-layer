@@ -48,7 +48,7 @@ const text = spanish
     };
 ---
 
-<BaseLayout locale={locale} title={text.title}>
+<BaseLayout locale={locale} title={text.title} noindex>
   <script slot="head" is:inline type="module" src={demoScript}></script>
 
   <main class:list={[container.classes(), 'py-12']}>

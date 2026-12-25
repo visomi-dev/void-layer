@@ -155,24 +155,24 @@ for (const locale of ['en', 'es']) {
   }
 
   test(`${locale} preserves the equivalent interior route, query and changing fragment`, area, async ({ page }) => {
-    await page.goto(`/${locale}/architecture/?view=overview#direction`);
+    await page.goto(`/${locale}/privacy/?view=overview#manual-reports`);
 
     const language = page.locator('[data-language-switcher]');
     const destination = locale === 'en' ? 'es' : 'en';
 
-    await expect(language).toHaveAttribute('href', `/${destination}/architecture/?view=overview#direction`);
+    await expect(language).toHaveAttribute('href', `/${destination}/privacy/?view=overview#manual-reports`);
 
     await page.evaluate(() => {
-      window.location.hash = 'principles-title';
+      window.location.hash = 'analytics-preference';
     });
 
-    await expect(language).toHaveAttribute('href', `/${destination}/architecture/?view=overview#principles-title`);
+    await expect(language).toHaveAttribute('href', `/${destination}/privacy/?view=overview#analytics-preference`);
 
     await language.click();
 
-    await expect(page).toHaveURL(new RegExp(`/${destination}/architecture/\\?view=overview#principles-title$`));
+    await expect(page).toHaveURL(new RegExp(`/${destination}/privacy/\\?view=overview#analytics-preference$`));
 
-    await expect(page.locator('#principles-title')).toHaveCount(1);
+    await expect(page.locator('#analytics-preference')).toHaveCount(1);
   });
 
   test(`${locale} switches interior routes and query without JavaScript`, area, async ({ browser }, info) => {
@@ -186,15 +186,15 @@ for (const locale of ['en', 'es']) {
       const page = await context.newPage();
       const destination = locale === 'en' ? 'es' : 'en';
 
-      await page.goto(`/${locale}/architecture/?view=overview`);
+      await page.goto(`/${locale}/privacy/?view=overview`);
 
       const language = page.locator('[data-language-switcher]');
 
-      await expect(language).toHaveAttribute('href', `/${destination}/architecture/?view=overview`);
+      await expect(language).toHaveAttribute('href', `/${destination}/privacy/?view=overview`);
 
       await language.click();
 
-      await expect(page).toHaveURL(new RegExp(`/${destination}/architecture/\\?view=overview$`));
+      await expect(page).toHaveURL(new RegExp(`/${destination}/privacy/\\?view=overview$`));
 
       await expect(page.locator('html')).toHaveAttribute('lang', destination);
     } finally {

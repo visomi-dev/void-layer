@@ -327,8 +327,9 @@ for (const theme of ['light', 'dark']) {
 
     await expect(inverse).toHaveAttribute('href', '#forms');
 
-    await expect(
-      page.locator('[data-site-header] nav').first().getByRole('link', { name: 'Components', exact: true }),
-    ).toHaveCSS('text-decoration-line', 'none');
+    await expect(page.locator('footer nav').getByRole('link', { name: 'Source code', exact: true })).toHaveCSS(
+      'text-decoration-line',
+      'none',
+    );
   });
 }

@@ -30,7 +30,7 @@ const destinations = [
 ];
 ---
 
-<BaseLayout locale={locale} title={labels.names['app-shell']} description={labels.shellNote}>
+<BaseLayout locale={locale} title={labels.names['app-shell']} description={labels.shellNote} noindex>
   <AppShell content-id="shell-main" skip-label={labels.skipContent}>
     <Sidebar slot="sidebar" label={labels.primaryNavigation}>
       <a

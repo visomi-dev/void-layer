@@ -23,6 +23,7 @@ const { locale, page, title, description, languagePath, ogType } = Astro.props;
   description={description}
   lang={page === 'blog' ? blogLanguage(locale) : locale}
   ogType={ogType}
+  noindex={page === 'ui' || page === 'foundations'}
 >
   <slot name="head" slot="head" />
 

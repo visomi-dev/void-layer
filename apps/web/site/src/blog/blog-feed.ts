@@ -22,7 +22,7 @@ export async function blogFeed(context: APIContext, locale: SiteLocale): Promise
   const copy = blogCopy[locale];
   const absolute = (path: string) => new URL(path, context.site ?? context.url).href;
   const xml = buildRss({
-    title: `${copy.title} · Visomi Stack`,
+    title: `${copy.title} · Void Layer`,
     description: copy.description,
     url: absolute(sitePath(locale, 'blog')),
     self: absolute(blogFeedPath(locale)),

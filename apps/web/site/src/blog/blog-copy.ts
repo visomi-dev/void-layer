@@ -3,7 +3,7 @@ import type { SiteLocale } from '../content/site';
 export const blogCopy = {
   en: {
     title: 'Blog',
-    description: 'Updates and engineering notes about Visomi Stack.',
+    description: 'Updates and engineering notes about Void Layer.',
     empty: 'No posts have been published yet.',
     unavailable: 'The blog is temporarily unavailable.',
     notFound: 'This blog page could not be found.',
@@ -16,7 +16,7 @@ export const blogCopy = {
   },
   es: {
     title: 'Blog',
-    description: 'Novedades y notas de ingeniería sobre Visomi Stack.',
+    description: 'Novedades y notas de ingeniería sobre Void Layer.',
     empty: 'Todavía no hay artículos publicados.',
     unavailable: 'El blog no está disponible en este momento.',
     notFound: 'No se encontró esta página del blog.',
