@@ -77,17 +77,26 @@ ul {
   text-align: center;
 }
 
-#step {
+#step,
+#panel {
   display: grid;
   gap: 0.75rem;
 }
 
-#step > p {
+#step[hidden],
+#panel[hidden] {
+  display: none;
+}
+
+#step > p,
+#panel > p {
   color: #dcd2f0;
 }
 
 #step .objective,
-#step .fragment {
+#step .fragment,
+#panel .objective,
+#panel .fragment {
   border-left: 2px solid #5e4c7a;
   padding-left: 0.75rem;
   color: #f5efff;
@@ -225,6 +234,46 @@ progress {
   color: #c5b8df;
 }
 
+/* Two by two on a phone, where four labels do not fit in a row. */
+#views {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+  border-top: 1px solid #5e4c7a;
+  padding-top: 0.75rem;
+}
+
+#views [aria-current] {
+  border-color: #caafff;
+  background: #221d38;
+  font-weight: 600;
+}
+
+.members,
+.earned {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.members li,
+.earned li {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats dt {
+  color: #c5b8df;
+}
+
 #controls {
   display: grid;
   justify-items: start;
@@ -257,6 +306,12 @@ dialog::backdrop {
 
 dialog h2 {
   font-size: 1.25rem;
+}
+
+@media (min-width: 30rem) {
+  #views {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 
 @media (min-width: 48rem) {
