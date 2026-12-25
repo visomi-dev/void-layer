@@ -109,7 +109,7 @@ async function checkBusy(page: Page, button: Locator, endpoint: string, screensh
       return { mask: style.maskImage, visibility: style.visibility, width: style.width, height: style.height };
     });
 
-    expect(indicator.mask).toMatch(/isotype|visomi-loader/);
+    expect(indicator.mask).toMatch(/isotype-mono-small|void-layer-loader-mono-smil/);
     expect(indicator.visibility).toBe('visible');
     expect(indicator.width).toBe('16px');
     expect(indicator.height).toBe('16px');

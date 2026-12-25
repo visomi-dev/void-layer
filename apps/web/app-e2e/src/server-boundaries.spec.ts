@@ -49,7 +49,7 @@ test('routes index.html through Angular with a fresh nonce and working hydration
     expect(stylesheetPath).toContain(`/${locale}/`);
     const stylesheet = await request.get(stylesheetPath!);
     const css = await stylesheet.text();
-    const loaderPath = css.match(/url\(["']?\.\/(media\/visomi-loader-smil-[^"')]+)["']?\)/)?.[1];
+    const loaderPath = css.match(/url\(["']?\.\/(media\/void-layer-loader-mono-smil-[^"')]+)["']?\)/)?.[1];
 
     expect(stylesheet.status()).toBe(200);
     expect(loaderPath).toBeTruthy();

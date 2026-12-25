@@ -99,15 +99,15 @@ test(
       `${app}/en/db-example/cloud`,
     );
 
-    const brand = shell.getByRole('img', { name: 'Visomi Stack' });
+    const brand = shell.getByRole('img', { name: 'Void Layer' });
 
     await expect(brand).toBeVisible();
 
-    await expect(brand).toHaveJSProperty('currentSrc', `${vault}/brand/logotype-stack.svg`);
+    await expect(brand).toHaveJSProperty('currentSrc', `${vault}/brand/logotype-small.svg`);
 
     await expect.poll(() => brand.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 
-    const isotype = await page.request.get(`${vault}/brand/isotype.svg`);
+    const isotype = await page.request.get(`${vault}/brand/isotype-small.svg`);
 
     expect(isotype.ok()).toBe(true);
 

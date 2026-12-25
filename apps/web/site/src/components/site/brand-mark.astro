@@ -1,0 +1,30 @@
+---
+import isotype from '../../../../../../assets/brand/isotype-small.svg?url';
+import darkIsotype from '../../../../../../assets/brand/isotype-small-dark.svg?url';
+import logotype from '../../../../../../assets/brand/logotype-small.svg?url';
+import darkLogotype from '../../../../../../assets/brand/logotype-small-dark.svg?url';
+
+type Props = {
+  variant?: 'logotype' | 'isotype' | 'responsive';
+  alt: string;
+  class: string;
+};
+
+const { variant = 'logotype', alt, class: className } = Astro.props;
+const variants = [
+  { isotype, logotype, visibility: 'block dark:hidden' },
+  { isotype: darkIsotype, logotype: darkLogotype, visibility: 'hidden dark:block' },
+];
+---
+
+{variants.map((assets) => (
+  <picture class={assets.visibility}>
+    {variant === 'responsive' && <source media="(min-width: 640px)" srcset={assets.logotype} />}
+
+    <img
+      src={variant === 'logotype' ? assets.logotype : assets.isotype}
+      alt={alt}
+      class:list={['object-contain', className]}
+    />
+  </picture>
+))}

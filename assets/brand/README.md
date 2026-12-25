@@ -1,50 +1,51 @@
-# Visomi brand assets
+# Void Layer brand assets
 
-The original SVGs in this directory were supplied and approved by the owner
-for VIS-15. They are the shared source of truth; keep their paths, proportions and
-outlined lettering intact. No font download is required to render the wordmark.
+Umbral is the owner-approved application artwork for VIS-466. Keep the paths,
+proportions and outlined lettering intact. The lettering renders without fonts.
 
-`public.json` allowlists versioned email PNG and BIMI derivatives for the gateway's
-`/static/brand/` namespace. Keep published files and bytes when adding new versions.
-See [email branding and BIMI](../../docs/email-branding.md) for export, pipeline,
-rollback and certificate activation requirements. The BIMI SVG is prepared for
-issuer review; publishing it does not activate sender verification.
+| Asset                                            | Use                                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `logotype-small.svg`, `logotype-small-dark.svg`  | Horizontal brand marks displayed below 240 px                                   |
+| `isotype-small.svg`, `isotype-small-dark.svg`    | Compact headers, previews and workspace avatars displayed below 48 px           |
+| `favicon.svg`, `favicon.ico`                     | Browser tabs on either color scheme. The ICO contains 16, 32 and 48 px entries. |
+| `apple-touch-icon-180.png`                       | iOS home screen                                                                 |
+| `icon-192.png`, `icon-512.png`                   | Site manifest icons with purpose `any`                                          |
+| `icon-maskable-192.png`, `icon-maskable-512.png` | Site manifest icons with purpose `maskable`                                     |
+| `og-image-1200x630.png`                          | Site social cards                                                               |
 
-| Asset                | Use                                                                |
-| -------------------- | ------------------------------------------------------------------ |
-| `isotype.svg`        | Compact headers, previews and workspace avatars                    |
-| `logotype-stack.svg` | Stack-specific horizontal mark used throughout this product        |
-| `logotype.svg`       | General Visomi horizontal mark, retained as a reusable resource    |
-| `wordmark.svg`       | General Visomi outlined lettering, retained as a reusable resource |
-| `favicon.svg`        | Browser icon on light browser chrome                               |
-| `favicon-dark.svg`   | White derivative of the supplied favicon for dark browser chrome   |
+Current brand placements use the small drawings. Use the approved drawings with
+the traveller for logotypes at 240 px and above and isotypes at 48 px and above.
 
-The UI displays the original black assets on light surfaces and inverts the image
-on dark surfaces. Favicon links use the browser color-scheme preference to select
-the black or white SVG, including without JavaScript.
+Astro and Angular render both color variants so CSS can select the mark using
+the same `.dark` class as the surrounding UI. This follows explicit theme choices
+and the system preference through the existing theme controls. Before JavaScript
+runs, the light artwork matches the default light surface. Responsive headers
+use picture sources to switch between the logotype and isotype at the small
+breakpoint.
 
-Astro imports SVG URLs from this directory, letting its existing build emit the
-files. Angular's existing asset configuration copies these SVGs to each localized
-build's `brand/` directory. Relative Angular URLs resolve through the localized
-base href, including nested routes. Nx tracks this directory for both frontend
-projects, and Railway watches it for deployment changes. Do not maintain separate
-application copies or reintroduce the removed template favicons.
-
-The integration covers the public site's header/footer and error pages, the
-Astro shell previews, Angular authentication and error layouts, authenticated
-navigation and the foundations shell. Textual product names, page titles and
-technical references to Nx remain ordinary content.
+Astro imports asset URLs from this directory and emits hashed files, including the
+images referenced by its prerendered web app manifest. Angular copies its visible
+marks and browser icons to each localized build's `brand/` directory. The Angular
+servers expose the same files at `/brand/` for nested routes. Vite emits the game
+icons as hashed `/play/assets/` files. Nx tracks the inputs for these builds and
+Railway watches this directory for deployment changes.
 
 ## Loading indicators
 
-`visomi-loader.svg` is the owner's original editable animation source, preserved
-unchanged. `visomi-loader-smil.svg` is the runtime derivative: the same ribbon
-geometry, drawing sequence and 1.6-second fade use declarative SVG animation. It
-contains no scripts or embedded/inline styles, and animates as an external mask
-in Chromium, Firefox and WebKit under the existing CSP.
+`void-layer-loader-mono.svg` is the editable CSS animation source.
+`void-layer-loader-mono-smil.svg` is the runtime version. The shared
+`ui-loader` utility uses it as a `currentColor` mask. With reduced motion it
+uses the static `isotype-mono-small.svg` mask. Buttons and standalone
+loaders retain their existing accessible labels.
 
-The shared `ui-loader` CSS utility paints the animated mask with `currentColor`.
-Buttons retain their native markup, `aria-busy` API, reserved trailing slot and
-action labels. Standalone loaders retain their existing accessible status labels.
-Each SVG image isolates its internal mask IDs. Reduced-motion users receive the
-complete static `isotype.svg` mask instead of the animated resource.
+## Email and BIMI
+
+`logotype-stack.svg` is the original Visomi Stack artwork used to produce the
+email logo. The general Visomi `logotype.svg` and `wordmark.svg` remain here
+as resources from VIS-15.
+
+`public.json` allowlists versioned Visomi email PNG and BIMI derivatives for
+the gateway's `/static/brand/` namespace. Keep published files and bytes when
+adding new versions. See [email branding and BIMI](../../docs/email-branding.md)
+for export, pipeline, rollback and certificate activation requirements. The
+BIMI SVG is prepared for issuer review. Issuer activation is a separate step.

@@ -99,7 +99,7 @@ for (const locale of ['en', 'es'] as const) {
           expect(spinner.content).toBe('""');
           expect(spinner.width).toBe('16px');
           expect(spinner.height).toBe('16px');
-          expect(spinner.mask).toContain('visomi-loader-smil');
+          expect(spinner.mask).toContain('void-layer-loader-mono-smil');
           expect(spinner.ink).toBe(spinner.color);
           const during = await button.boundingBox();
 
@@ -130,7 +130,7 @@ for (const locale of ['en', 'es'] as const) {
 
           const reducedMask = await button.evaluate((element) => getComputedStyle(element, '::after').maskImage);
 
-          expect(reducedMask).toContain('isotype');
+          expect(reducedMask).toContain('isotype-mono-small');
 
           await page.screenshot({ path: info.outputPath(`${locale}-${method}-static.png`), caret: 'initial' });
 

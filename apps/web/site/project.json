@@ -104,6 +104,12 @@
   },
   "implicitDependencies": ["web-frontend-ui"],
   "namedInputs": {
-    "default": ["{projectRoot}/**/*", "sharedGlobals", "{workspaceRoot}/assets/brand/*.svg"]
+    "default": [
+      "{projectRoot}/**/*",
+      "sharedGlobals",
+      "{workspaceRoot}/assets/brand/*.svg",
+      "{workspaceRoot}/assets/brand/*.png",
+      "{workspaceRoot}/assets/brand/favicon.ico"
+    ]
   }
 }

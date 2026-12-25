@@ -30,7 +30,7 @@ test(
 
     const sidebar = page.locator('app-sidebar');
     const navigation = sidebar.getByRole('navigation', { name: 'Primary navigation' });
-    const brand = page.getByRole('link', { name: 'Visomi Stack', exact: true });
+    const brand = page.getByRole('link', { name: 'Void Layer', exact: true });
     const panel = page.locator('[data-slot="shell-panel"]');
     const main = page.getByRole('main');
     const header = page.locator('header[app-topbar]');
@@ -219,7 +219,7 @@ test(
 
     await expect(drawer).toBeVisible();
 
-    await expect(drawer.getByRole('link', { name: 'Visomi Stack' })).toBeVisible();
+    await expect(drawer.getByRole('link', { name: 'Void Layer' })).toBeVisible();
 
     await expect(page.locator('header[app-topbar] .mobile-brand')).toBeHidden();
 

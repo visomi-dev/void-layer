@@ -17,6 +17,10 @@ test('shows a localized 404 with the foundations theme and a working way home on
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'es');
 
+  const brand = page.getByRole('banner').getByRole('link', { name: 'Void Layer' }).locator('img:visible');
+
+  await expect(brand).toHaveAttribute('src', /isotype-small\.[^/]+\.svg$/);
+
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Página no encontrada');
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /Manrope/);
@@ -30,6 +34,8 @@ test('shows a localized 404 with the foundations theme and a working way home on
   await page.keyboard.press('Enter');
 
   await expect(theme).toHaveAttribute('aria-pressed', 'true');
+
+  await expect(brand).toHaveAttribute('src', /isotype-small-dark\.[^/]+\.svg$/);
 
   const fitsViewport = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
@@ -94,6 +100,46 @@ for (const locale of ['en', 'es']) {
     });
   });
 }
+
+test('serves the site manifest and its four brand icons', area, async ({ page, request }) => {
+  await page.goto(route());
+
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest');
+
+  const response = await request.get('/manifest.webmanifest');
+
+  expect(response.ok()).toBe(true);
+  expect(response.headers()['content-type']).toContain('application/manifest+json');
+  const manifest = await response.json();
+
+  expect(manifest.name).toBe('Void Layer');
+  expect(manifest.icons).toEqual([
+    { src: expect.stringMatching(/\/icon-192\.[^/]+\.png$/), sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: expect.stringMatching(/\/icon-512\.[^/]+\.png$/), sizes: '512x512', type: 'image/png', purpose: 'any' },
+    {
+      src: expect.stringMatching(/\/icon-maskable-192\.[^/]+\.png$/),
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+    {
+      src: expect.stringMatching(/\/icon-maskable-512\.[^/]+\.png$/),
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ]);
+
+  for (const { src, sizes } of manifest.icons) {
+    const icon = await request.get(src);
+
+    expect(icon.ok()).toBe(true);
+    expect(icon.headers()['content-type']).toContain('image/png');
+    const bytes = await icon.body();
+
+    expect(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`).toBe(sizes);
+  }
+});
 
 test('remembers explicit themes and follows system changes only in system mode', area, async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });

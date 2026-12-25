@@ -1,5 +1,5 @@
 ---
-import logotype from '../../../../../../../assets/brand/logotype-stack.svg?url';
+import BrandMark from '../../../components/site/brand-mark.astro';
 import Label from '../../../components/label.astro';
 import ThemeSelect from '../../../components/theme-select.astro';
 import Text from '../../../components/text.astro';
@@ -38,13 +38,7 @@ const destinations = [
         href={`/${locale}/ui/`}
         class="ui-focus-ring flex min-h-11 items-center gap-3 rounded-lg font-heading font-bold"
       >
-        <img
-          src={logotype}
-          alt="Visomi Stack"
-          width="194"
-          height="40"
-          class="h-10 w-[194px] object-contain dark:invert"
-        />
+        <BrandMark alt="Void Layer" class="h-10 w-[194px]" />
       </a>
 
       <div class="space-y-1">

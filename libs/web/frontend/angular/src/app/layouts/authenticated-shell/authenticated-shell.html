@@ -299,37 +299,18 @@
 </ng-template>
 
 <ng-template #sidebarLogo>
-  <img
-    [src]="sidebarCompact() ? '/brand/isotype.svg' : '/brand/logotype-stack.svg'"
-    alt="Visomi Stack"
-    [attr.width]="sidebarCompact() ? 36 : 175"
-    height="36"
-    class="h-9 max-w-full object-contain dark:invert"
+  <app-brand-mark
+    [variant]="sidebarCompact() ? 'isotype' : 'logotype'"
+    [class]="sidebarCompact() ? 'h-9 w-9' : 'h-9 w-[175px]'"
   />
 </ng-template>
 
 <ng-template #topbarLogo>
-  <picture>
-    <source media="(min-width: 640px)" srcset="/brand/logotype-stack.svg" />
-
-    <img
-      src="/brand/isotype.svg"
-      alt="Visomi Stack"
-      width="175"
-      height="36"
-      class="h-9 w-9 object-contain sm:w-[175px] dark:invert"
-    />
-  </picture>
+  <app-brand-mark variant="responsive" class="h-9 w-9 sm:w-[175px]" />
 </ng-template>
 
 <ng-template #drawerLogo>
-  <img
-    src="/brand/logotype-stack.svg"
-    alt="Visomi Stack"
-    width="175"
-    height="36"
-    class="h-9 w-[175px] object-contain dark:invert"
-  />
+  <app-brand-mark class="h-9 w-[175px]" />
 </ng-template>
 
 <ng-template #workspaceLink let-item="item" let-compact="compact" let-placement="placement" let-drawer="drawer">
