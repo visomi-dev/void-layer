@@ -12,7 +12,7 @@ export type CombatStats = {
 
 export type Equipment = {
   readonly id: string;
-  /** Added to the stats of whoever carries it. */
+  /** Added to the stats of whoever carries it. Every number is finite. */
   readonly bonus: Partial<CombatStats>;
 };
 
@@ -21,7 +21,8 @@ export type SkillTarget = 'random' | 'lowest-health';
 
 /**
  * A closed set of skill kinds. A passive always applies; the others replace the basic
- * attack of a turn and then rest for `cooldown` ticks.
+ * attack of a turn and then rest for `cooldown` ticks, a whole number of at least 1.
+ * Every number is finite, and an input with a number outside its range is rejected.
  */
 export type Skill =
   | { readonly id: string; readonly kind: 'passive'; readonly bonus: Partial<CombatStats> }
@@ -29,7 +30,7 @@ export type Skill =
       readonly id: string;
       readonly kind: 'strike';
       readonly cooldown: number;
-      /** Multiplies the attack of the actor for this hit. */
+      /** Multiplies the attack of the actor for this hit. Above 0. */
       readonly multiplier: number;
       readonly target: SkillTarget;
     }
@@ -37,14 +38,17 @@ export type Skill =
       readonly id: string;
       readonly kind: 'guard';
       readonly cooldown: number;
-      /** Share from 0 to 1 taken off the next hit on the unguarded ally with the lowest health. */
+      /**
+       * Share taken off the next hit on the unguarded ally with the lowest health: above 0, up
+       * to 1. Zero is not allowed, so that a guard of nothing cannot pass for no guard at all.
+       */
       readonly reduction: number;
     }
   | {
       readonly id: string;
       readonly kind: 'heal';
       readonly cooldown: number;
-      /** Health restored to the wounded ally with the lowest health, up to its maximum. */
+      /** Health restored to the wounded ally with the lowest health, up to its maximum. Above 0. */
       readonly amount: number;
     };
 
@@ -109,6 +113,11 @@ export type CombatEvent =
       readonly tick: number;
       readonly encounterId: string;
       readonly ambush: boolean;
+      /**
+       * The party and then the enemies of the encounter, each with its maximum health once
+       * preparation, equipment and passives are counted.
+       */
+      readonly roster: readonly { readonly id: string; readonly maxHealth: number }[];
     }
   | {
       readonly type: 'attack';

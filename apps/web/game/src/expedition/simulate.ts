@@ -125,6 +125,51 @@ function pick<Entry extends { readonly id: string }>(
   });
 }
 
+const STAT_KEYS = ['maxHealth', 'attack', 'defense', 'speed'] as const satisfies readonly (keyof CombatStats)[];
+
+function isBonus(bonus: Partial<CombatStats>): boolean {
+  return STAT_KEYS.every((key) => bonus[key] === undefined || Number.isFinite(bonus[key]));
+}
+
+function isSkill(skill: Skill): boolean {
+  if (skill.kind === 'passive') {
+    return isBonus(skill.bonus);
+  }
+
+  if (!Number.isInteger(skill.cooldown) || skill.cooldown < 1) {
+    return false;
+  }
+
+  switch (skill.kind) {
+    case 'strike': {
+      return Number.isFinite(skill.multiplier) && skill.multiplier > 0;
+    }
+    case 'guard': {
+      return skill.reduction > 0 && skill.reduction <= 1;
+    }
+    case 'heal': {
+      return Number.isFinite(skill.amount) && skill.amount > 0;
+    }
+  }
+}
+
+/** Rejects a catalog that defines an id twice or holds a number outside its range. */
+function assertCatalog<Entry extends { readonly id: string }>(
+  entries: readonly Entry[] | undefined,
+  isValid: (entry: Entry) => boolean,
+  label: string,
+): void {
+  const ids = (entries ?? []).map(({ id }) => id);
+
+  if (new Set(ids).size !== ids.length) {
+    throw new Error(`Duplicate ${label} definition`);
+  }
+
+  if (!(entries ?? []).every(isValid)) {
+    throw new Error(`Invalid ${label}`);
+  }
+}
+
 /** Resolves what a combatant carries and knows, rejecting ids outside the catalog. */
 function loadoutOf(combatant: Combatant, catalog: Catalog): { skills: Skill[]; equipment: Equipment[] } {
   return {
@@ -329,7 +374,9 @@ function playEncounter(
 ) {
   const ambush = run.random() < route.ambushChance;
 
-  run.events.push({ type: 'encounter-started', tick: run.tick, encounterId: encounter.id, ambush });
+  const roster = [...party, ...enemies].map(({ id, maxHealth }) => ({ id, maxHealth }));
+
+  run.events.push({ type: 'encounter-started', tick: run.tick, encounterId: encounter.id, ambush, roster });
   run.tick += 1;
 
   const outcome = fight(run, party, enemies, ambush);
@@ -382,6 +429,8 @@ export const simulateExpedition: SimulateExpedition = (input: ExpeditionInput) =
   }
 
   assertUniqueCombatants(input.party, encounters);
+  assertCatalog(input.skills, isSkill, 'skill');
+  assertCatalog(input.equipment, (item) => isBonus(item.bonus), 'equipment');
 
   const run: Run = { random: createRandom(input.seed), events: [], tick: 0 };
   const party = input.party.map((member) => toFighter(member, 'party', input, preparation?.bonus ?? {}, 1));

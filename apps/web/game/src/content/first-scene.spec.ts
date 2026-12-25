@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { characterIds } from '../characters';
@@ -128,6 +130,32 @@ describe('first scene content', () => {
     // Outcome, ticks, number of events, total damage dealt and survivors.
     expect([result.outcome, result.ticks, result.events.length, damage, result.survivorIds.join(',')]).toEqual(summary);
     expect(result.events.every(({ type }) => !(type === 'skill-used' || type === 'healed'))).toBe(true);
+  });
+
+  // Every field of every event, so that a change the summaries above cannot see still shows.
+  it.each([
+    {
+      routeId: 'ash-stair',
+      preparationId: 'bind-wounds',
+      seed: 1,
+      digest: '645bbb7616939fd4d3eaf286b539741d808a22511da54ec566b869a727990fab',
+    },
+    {
+      routeId: 'bell-gallery',
+      preparationId: 'wax-ears',
+      seed: 1,
+      digest: '63e0dfa966f0121e456fe82a4d3e8d4b4dd2f4b6b0f37cee8b7002023e06e7e7',
+    },
+    {
+      routeId: 'bell-gallery',
+      preparationId: null,
+      seed: 7,
+      digest: '15841fa333b362bb012859dfefe8d28d5483eb0d470b475642de719ead10fcef',
+    },
+  ])('plays every event of $routeId with $preparationId and seed $seed the same', ({ digest, ...choice }) => {
+    const { events } = simulateExpedition({ chapter: firstScene, party: startingParty, ...choice });
+
+    expect(createHash('sha256').update(JSON.stringify(events)).digest('hex')).toBe(digest);
   });
 
   it('makes one route safer, the other one riskier, and preparation matter', () => {

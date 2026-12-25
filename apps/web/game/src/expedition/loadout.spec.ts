@@ -22,6 +22,7 @@ function combatant(
 const skills: readonly Skill[] = [
   { id: 'passive', kind: 'passive', bonus: { attack: 2 } },
   { id: 'strike', kind: 'strike', cooldown: COOLDOWN, multiplier: 2, target: 'lowest-health' },
+  { id: 'strike-short', kind: 'strike', cooldown: 4, multiplier: 2, target: 'lowest-health' },
   { id: 'strike-random', kind: 'strike', cooldown: COOLDOWN, multiplier: 2, target: 'random' },
   { id: 'guard', kind: 'guard', cooldown: COOLDOWN, reduction: 0.9 },
   { id: 'guard-full', kind: 'guard', cooldown: COOLDOWN, reduction: 1 },
@@ -44,6 +45,11 @@ const chapter: Chapter = {
     { id: 'route-b', encounterIds: ['encounter-a', 'encounter-c'], danger: 1, ambushChance: 0, reward },
     { id: 'route-c', encounterIds: ['encounter-a'], danger: 1, ambushChance: 0, reward },
     { id: 'route-d', encounterIds: ['encounter-a', 'encounter-d'], danger: 1, ambushChance: 0, reward },
+    // Duels: one ally against one enemy, the ally first in every round.
+    { id: 'route-e', encounterIds: ['encounter-b'], danger: 1, ambushChance: 0, reward },
+    { id: 'route-f', encounterIds: ['encounter-c'], danger: 1, ambushChance: 0, reward },
+    // The party always acts first unseen, so the first enemy falls before it can hit.
+    { id: 'route-g', encounterIds: ['encounter-e', 'encounter-c'], danger: 1, ambushChance: 1, reward },
   ],
   preparations: [{ id: 'preparation-a', bonus: { maxHealth: 5 } }],
   encounters: [
@@ -51,6 +57,7 @@ const chapter: Chapter = {
     { id: 'encounter-b', enemies: [combatant('enemy-3', [40, 9, 2, 4])] },
     { id: 'encounter-c', enemies: [combatant('enemy-4', [30, 24, 2, 4])] },
     { id: 'encounter-d', enemies: [combatant('enemy-5', [40, 9, 2, 4], { skillIds: ['missing-skill'] })] },
+    { id: 'encounter-e', enemies: [combatant('enemy-6', [1, 1, 0, 1])] },
   ],
 };
 
@@ -86,6 +93,13 @@ function skillUses(result: ExpeditionResult, skillId: string): SkillUsed[] {
   return result.events.filter((event): event is SkillUsed => event.type === 'skill-used' && event.skillId === skillId);
 }
 
+/** Tick and damage of each hit on the first ally, in order. */
+function hitsTaken(result: ExpeditionResult): (readonly [tick: number, damage: number])[] {
+  return result.events.flatMap((event) =>
+    event.type === 'attack' && event.targetId === 'ally-1' ? [[event.tick, event.damage] as const] : [],
+  );
+}
+
 describe('equipment', () => {
   it('adds its bonus to the stats of the carrier', () => {
     const armoured = [{ ...allyOne, equipmentIds: ['item-3'] }];
@@ -102,6 +116,30 @@ describe('equipment', () => {
 
     expect(winRate('route-a', [{ ...allyOne, equipmentIds: ['item-1'] }, allyTwo])).toBeGreaterThan(plain + 0.1);
     expect(winRate('route-a', [{ ...allyOne, equipmentIds: ['item-2'] }, allyTwo])).toBeGreaterThan(plain + 0.1);
+  });
+
+  it('reports the maximum health of everyone in the encounter with every bonus counted', () => {
+    const armoured: Chapter = {
+      ...chapter,
+      encounters: [{ id: 'encounter-a', enemies: [combatant('enemy-1', [16, 7, 1, 6], { equipmentIds: ['item-2'] })] }],
+    };
+    const tough: Skill = { id: 'passive-health', kind: 'passive', bonus: { maxHealth: 3 } };
+    const result = simulateExpedition({
+      ...input('route-c', [{ ...allyOne, equipmentIds: ['item-2'], skillIds: ['passive-health'] }, allyTwo], 1),
+      chapter: armoured,
+      skills: [...skills, tough],
+      preparationId: 'preparation-a',
+    });
+
+    // 30 of its own, 8 from the item, 3 from the passive and 5 from the preparation.
+    expect(result.events[0]).toMatchObject({
+      type: 'encounter-started',
+      roster: [
+        { id: 'ally-1', maxHealth: 46 },
+        { id: 'ally-2', maxHealth: 29 },
+        { id: 'enemy-1', maxHealth: 24 },
+      ],
+    });
   });
 
   it('stacks with the preparation and with other items', () => {
@@ -180,6 +218,39 @@ describe('skills', () => {
 
     expect(gaps.length).toBeGreaterThan(0);
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(COOLDOWN);
+  });
+
+  it('has a skill ready again exactly its cooldown in ticks after it was used', () => {
+    // Tick 0 opens the encounter and the two take turns from tick 1, the ally on the odd ticks.
+    for (const seed of SEEDS) {
+      const uses = skillUses(runAlone('route-e', { skillIds: ['strike-short'] }, seed), 'strike-short');
+
+      expect(uses.slice(0, 2).map(({ tick }) => tick)).toEqual([1, 5]);
+    }
+  });
+
+  it('spends a guard on the first hit and leaves the second one whole', () => {
+    const result = runAlone('route-f', { skillIds: ['guard'] });
+
+    expect(skillUses(result, 'guard').map(({ tick, targetId }) => [tick, targetId])).toEqual([[1, 'ally-1']]);
+    // The same enemy hits for 2 through the guard and for 22 once it is spent.
+    expect(hitsTaken(result).slice(0, 2)).toEqual([
+      [2, 2],
+      [4, 22],
+    ]);
+  });
+
+  it('carries an unspent guard into the next encounter, where it is spent on the first hit', () => {
+    const result = runAlone('route-g', { skillIds: ['guard'] });
+    const second = result.events.find((event) => event.type === 'encounter-started' && event.tick > 0);
+
+    // Raised in the first encounter, which ends before anyone hits the ally.
+    expect(skillUses(result, 'guard')[0]).toMatchObject({ tick: 1, targetId: 'ally-1' });
+    expect(second?.tick).toBe(4);
+    expect(hitsTaken(result).slice(0, 2)).toEqual([
+      [7, 2],
+      [9, 21],
+    ]);
   });
 
   it('takes the reduction of a guard off the next hit only', () => {
