@@ -30,7 +30,12 @@ export async function loadArtTexture(url: string, width: number, height: number)
   canvas.width = width;
   canvas.height = height;
 
-  const context = canvas.getContext('2d');
+  // The art is traced: about two thousand paths a figure. On a canvas that the browser draws
+  // with the GPU those paths are rasterised in the GPU process, which a software or weak GPU
+  // takes up to a second a figure to do, with every page of the browser waiting behind it.
+  // `willReadFrequently` keeps this canvas in main memory, so the figure is rasterised once on
+  // the CPU, at the small size it is shown, and only its pixels are uploaded.
+  const context = canvas.getContext('2d', { willReadFrequently: true });
 
   if (!context) {
     throw new Error('No 2D canvas to draw the figure on');
