@@ -115,6 +115,25 @@ The container defaults to `web-gateway`. Set `APP_NAME=web-api` and an
 its own origin. Its single-origin configuration is useful for API integration
 without the Angular surfaces.
 
+## Game development
+
+```sh
+NX_DAEMON=false pnpm nx serve web-game
+pnpm ports
+NX_DAEMON=false pnpm nx e2e web-game-e2e
+```
+
+Open `http://127.0.0.1:<game-port>/play/` with the `game` port from `pnpm ports`.
+The Vite build writes `dist/apps/web/game`. The gateway builds and serves that
+artifact at `/play/` on the site host, with the localized Astro site at `/` and
+fingerprinted game files at `/play/assets/`. `/play` redirects to `/play/`.
+The browser suite launches the compiled gateway with all four local origins.
+
+Auth, account pages, and vault keep their separate host roots and scoped
+`/api` routes. Socket.IO uses `/socket.io` on the vault host. The game is a
+localized public placeholder. See the [origin layout proposal](architecture/adr/origin-layout.md)
+for the authenticated game and shared main origin.
+
 ## Template formatting and editor linting
 
 HTML, Angular templates and Astro use the Stack plugin's `workspace/template-sibling-newlines`

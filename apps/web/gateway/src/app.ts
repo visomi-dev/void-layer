@@ -14,6 +14,7 @@ import express, { Router, static as serveStatic, type RequestHandler, type Expre
 import type { ApiModule, EmbeddedAuthentication } from './api-module';
 import type { SiteModule } from './site-module';
 import type { ApplicationModule } from './application-module';
+import { gameRouter } from './game/router';
 import { pageErrors } from './page-errors';
 import { sessionContinuation } from './session-continuation';
 import { servesApi } from './surface-api';
@@ -48,6 +49,7 @@ type GatewayOptions = {
   helmetMode?: 'managed' | 'inherited';
   errorMode?: 'managed' | 'inherited';
   staticDirectory?: string;
+  gameDirectory?: string;
 };
 
 export function createGatewayApp(options: GatewayOptions) {
@@ -68,6 +70,12 @@ export function createGatewayApp(options: GatewayOptions) {
 
   if (options.origins) {
     app.use(legacyRedirect(options.origins, 'site'));
+    app.get(/^\/play$/, (request, response) => {
+      const queryStart = request.url.indexOf('?');
+
+      return response.redirect(308, `/play/${queryStart === -1 ? '' : request.url.slice(queryStart)}`);
+    });
+    app.use('/play', gameRouter(options.gameDirectory, options.helmetMode !== 'inherited'));
   }
 
   // This namespace never falls through to authentication or website rendering.

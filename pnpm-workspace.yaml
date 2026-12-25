@@ -19,6 +19,7 @@ allowBuilds:
   msgpackr-extract: false
 minimumReleaseAgeExclude:
   - '@angular/ssr@22.2.5'
+  - pixora@1.0.0-alpha.1
 patchedDependencies:
   '@angular/build@22.2.4': patches/@angular__build@22.2.4.patch
   '@angular/ssr@22.2.5': patches/@angular__ssr@22.2.5.patch

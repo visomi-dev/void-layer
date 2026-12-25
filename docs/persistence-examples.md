@@ -63,10 +63,10 @@ Vault Example uses an authenticated socket hint to refresh pending requests, pai
 
 Setup uses a verified vault-host session to register a vault unlock passkey or
 select a previously registered vault credential. The server verifies WebAuthn
-with RP ID `vault-stack.visomi.dev` and stores the credential’s purpose and RP ID.
+with RP ID `vault-void-layer.visomi.dev` and stores the credential’s purpose and RP ID.
 The browser uses PRF output locally for the wrappers. The server receives public
 WebAuthn data with empty client extension results. Account sign-in passkeys belong
-to `auth-stack.visomi.dev` and cannot be used to unlock the vault. A PRF-incapable
+to `auth-void-layer.visomi.dev` and cannot be used to unlock the vault. A PRF-incapable
 authenticator leaves the six-digit PIN option available. Canceling leaves setup
 retryable.
 

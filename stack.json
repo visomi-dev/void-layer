@@ -1,7 +1,9 @@
 {
   "$schema": "./libs/tooling/nx-stack/stack.schema.json",
   "stack": "0.1.1",
-  "profiles": ["web", "jobs"],
-  "deployables": [{ "name": "web-gateway", "projects": ["web-gateway", "jobs-worker"], "image": "Dockerfile" }],
+  "profiles": ["web", "jobs", "game"],
+  "deployables": [
+    { "name": "web-gateway", "projects": ["web-gateway", "jobs-worker", "web-game"], "image": "Dockerfile" }
+  ],
   "exceptions": []
 }

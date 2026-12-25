@@ -1,0 +1,26 @@
+{
+  "name": "web-game-e2e",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/web/game-e2e/src",
+  "tags": ["scope:web-frontend", "type:e2e"],
+  "implicitDependencies": ["web-gateway"],
+  "targets": {
+    "typecheck": {
+      "command": "tsc -p apps/web/game-e2e/tsconfig.json --noEmit",
+      "cache": true
+    },
+    "e2e": {
+      "dependsOn": ["web-gateway:build"],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/libs/development/testing/src/lib/ports.*",
+        { "externalDependencies": ["@playwright/test"] },
+        { "env": "CI" },
+        { "env": "DEV_PORT_BASE" },
+        { "dependentTasksOutputFiles": "**/*", "transitive": true }
+      ]
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "target": "es2022", "noEmit": true, "types": ["node"] },
+  "include": ["src/**/*.ts", "playwright.config.mts"]
+}

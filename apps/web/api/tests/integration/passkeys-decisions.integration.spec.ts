@@ -240,7 +240,7 @@ describe('passkey persistence decisions with real PostgreSQL', () => {
         publicKey: stored.publicKey,
         backupEligible: false,
         backupState: false,
-        rpId: 'stack.visomi.dev',
+        rpId: 'void-layer.visomi.dev',
         purpose,
       });
     }
@@ -377,7 +377,7 @@ describe('passkey persistence decisions with real PostgreSQL', () => {
 
     await resource.db
       .update(credentials)
-      .set({ rpId: 'stack.visomi.dev' })
+      .set({ rpId: 'void-layer.visomi.dev' })
       .where(eq(credentials.id, f.user.credentialId));
 
     await expect(

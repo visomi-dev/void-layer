@@ -8,7 +8,7 @@ operational records rather than public documentation.
 ## Build and runtime
 
 The repository-root `Dockerfile` defaults to `APP_NAME=web-gateway`. Its Nx build
-also builds the API, Angular app, Astro site, and realtime application.
+also builds the API, Angular app, Astro site, realtime application, and Pixora game.
 Production dependencies are installed in a separate stage. The final image
 preserves those compiled sibling artifacts, runs as the unprivileged `node`
 user, and omits pnpm and root development tooling. The same Dockerfile can
@@ -112,7 +112,7 @@ configuration, outside the public documentation.
 After a release passes its health checks, verify the four public origins.
 
 ```sh
-node tools/deployment/smoke.mjs https://stack.visomi.dev https://auth-stack.visomi.dev https://app-stack.visomi.dev https://vault-stack.visomi.dev
+node tools/deployment/smoke.mjs https://void-layer.visomi.dev https://auth-void-layer.visomi.dev https://app-void-layer.visomi.dev https://vault-void-layer.visomi.dev
 ```
 
 The smoke check covers localized Angular documents and assets at each host root
@@ -127,18 +127,23 @@ headers, exceptions, traces or credentials when diagnosing a deployment.
 
 The gateway requires these exact HTTPS origins in production.
 
-| Environment variable | Production origin                |
-| -------------------- | -------------------------------- |
-| `SITE_ORIGIN`        | `https://stack.visomi.dev`       |
-| `AUTH_ORIGIN`        | `https://auth-stack.visomi.dev`  |
-| `APP_ORIGIN`         | `https://app-stack.visomi.dev`   |
-| `VAULT_ORIGIN`       | `https://vault-stack.visomi.dev` |
+| Environment variable | Production origin                     |
+| -------------------- | ------------------------------------- |
+| `SITE_ORIGIN`        | `https://void-layer.visomi.dev`       |
+| `AUTH_ORIGIN`        | `https://auth-void-layer.visomi.dev`  |
+| `APP_ORIGIN`         | `https://app-void-layer.visomi.dev`   |
+| `VAULT_ORIGIN`       | `https://vault-void-layer.visomi.dev` |
 
-The Railway definition lists all four custom domains on the gateway and their
+The app and vault hosts are interim pending the [origin layout ADR](architecture/adr/origin-layout.md).
+The site origin serves the built game at `/play/` and its fingerprinted assets
+under `/play/assets/`.
+
+The Railway project is `void-layer` and builds the gateway and worker from
+`visomi-dev/void-layer`. The Railway definition lists all four custom domains on the gateway and their
 hostnames in `NG_ALLOWED_HOSTS`. An operator must provision and verify the
 corresponding DNS records. The gateway derives the relying-party IDs from the
 auth and vault origins. Railway declares the same values as `AUTH_RP_ID`
-(`auth-stack.visomi.dev`) and `VAULT_RP_ID` (`vault-stack.visomi.dev`).
+(`auth-void-layer.visomi.dev`) and `VAULT_RP_ID` (`vault-void-layer.visomi.dev`).
 Account sign-in, passkey enrollment and step-up run on auth. Vault passkeys run
 on vault and can evaluate PRF to open local custody. An existing vault needs
 re-enrollment on the vault host through pairing. Local custody and recovery
@@ -196,7 +201,7 @@ provision the restricted role and grant that login membership with
    four origins, the gateway refuses to start and the deployment fails its health check.
 
    In the Google Cloud OAuth client used by `GOOGLE_AUTH_CLIENT_ID`, add
-   `https://auth-stack.visomi.dev` (`AUTH_ORIGIN`) to the authorized JavaScript
+   `https://auth-void-layer.visomi.dev` (`AUTH_ORIGIN`) to the authorized JavaScript
    origins. Google sign-in is served only on the auth host. If the origin is
    missing, the Google option fails and Google Identity Services returns a 403
    for the sign-in button with the message "The given origin is not allowed for

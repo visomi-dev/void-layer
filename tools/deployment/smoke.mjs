@@ -238,4 +238,45 @@ assert.equal(malformedStatic.status, 400);
 assert.equal(malformedStatic.headers.get('cache-control'), 'no-store');
 assert.deepEqual(malformedBody, { error: 'request_invalid' });
 
-console.log('Gateway, localized Angular and Astro SSR, static assets, and route boundaries verified.');
+const gameRedirect = await request(site, '/play');
+
+assert.equal(gameRedirect.status, 308);
+assert.equal(gameRedirect.headers.get('location'), '/play/');
+
+const game = await request(site, '/play/');
+const gameHtml = await game.text();
+const gamePolicy = game.headers.get('content-security-policy');
+
+assert.equal(game.status, 200);
+assert.match(game.headers.get('content-type'), /text\/html/);
+assert.equal(game.headers.get('cache-control'), 'no-cache');
+assert.match(gamePolicy, /default-src 'none'/);
+assert.match(gamePolicy, /script-src 'self'/);
+assert.doesNotMatch(gamePolicy, /'unsafe-eval'/);
+assert.match(gameHtml, /<title>Void Layer<\/title>/);
+assert.match(gameHtml, /src="\/play\/assets\//);
+
+for (const [, path] of gameHtml.matchAll(/(?:src|href)="(\/play\/assets\/[^"]+)"/g)) {
+  const asset = await request(site, path);
+
+  assert.equal(asset.status, 200);
+  assert.match(asset.headers.get('cache-control'), /max-age=31536000/);
+  assert.match(asset.headers.get('cache-control'), /immutable/);
+
+  await asset.arrayBuffer();
+}
+
+const missingGameRoute = await request(site, '/play/missing');
+
+assert.equal(missingGameRoute.status, 404);
+assert.equal(missingGameRoute.headers.get('cache-control'), 'no-store');
+
+for (const origin of [auth, app, vault]) {
+  for (const path of ['/play', '/play/']) {
+    const rejected = await request(origin, path);
+
+    assert.equal(rejected.status, 404, `${path} on ${origin.hostname}`);
+  }
+}
+
+console.log('Gateway, localized Angular and Astro SSR, game, static assets, and route boundaries verified.');

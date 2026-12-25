@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { authStressJobs, type Inventory } from './impact';
 import { suites } from './map';
 
-const authSuite = suites[2];
+const authSuite = suites.find(({ project, testDir }) => project === 'web-app-e2e' && testDir === 'auth')!;
 const browsers = ['auth-chromium', 'auth-firefox', 'auth-webkit'];
 
 function authSpec(name: string): string {

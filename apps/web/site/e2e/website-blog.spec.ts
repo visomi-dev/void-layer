@@ -69,7 +69,7 @@ for (const [index, copy] of translations.entries()) {
 
       await expect(page.locator(`head link[rel="alternate"][hreflang="${alternate.language}"]`)).toHaveAttribute(
         'href',
-        `https://stack.visomi.dev${alternatePath}`,
+        `https://void-layer.visomi.dev${alternatePath}`,
       );
 
       await expect(page.locator('head meta[property="og:type"]')).toHaveAttribute('content', 'article');
@@ -138,7 +138,7 @@ test('serves localized feeds, sitemap lastmod, and nonced article metadata', are
 
   for (const { locale, language, slug, title } of translations) {
     const path = `/${locale}/blog/${slug}/`;
-    const canonical = `https://stack.visomi.dev${path}`;
+    const canonical = `https://void-layer.visomi.dev${path}`;
     const feedPath = `/${locale}/blog/rss.xml`;
     const feed = await request.get(feedPath);
     const xml = await feed.text();
@@ -178,7 +178,7 @@ test('serves localized feeds, sitemap lastmod, and nonced article metadata', are
 
     await expect(page.locator('head link[type="application/rss+xml"]')).toHaveAttribute(
       'href',
-      `https://stack.visomi.dev${feedPath}`,
+      `https://void-layer.visomi.dev${feedPath}`,
     );
 
     await expect(page.locator('head meta[property="article:published_time"]')).toHaveAttribute(

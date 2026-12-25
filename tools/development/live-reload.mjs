@@ -16,6 +16,7 @@ import { createLoadingPage, loadingPrefix as prefix } from './loading-page.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const projectRoots = [
   'apps/web/api',
+  'apps/web/game',
   'apps/web/gateway',
   'apps/web/realtime',
   'apps/web/site',
