@@ -3,7 +3,6 @@ title: Origin layout for Void Layer
 status: Proposed
 date: 2026-12-24
 owners: Product owner
-related: [VIS-460]
 ---
 
 # Origin layout for Void Layer
